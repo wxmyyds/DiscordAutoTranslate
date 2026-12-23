@@ -42,6 +42,7 @@ public final class HookConfiguration {
         validateHookSelectors(hooks);
         validateEmbedInput(hooks);
         validatePollInput(hooks);
+        validateForumInput(hooks);
         validateNodeConstructors(root);
         return new HookConfiguration(versionCode, json, root);
     }
@@ -149,6 +150,42 @@ public final class HookConfiguration {
         if (embed.getJSONObject("target").getBoolean("static")) {
             throw new JSONException("Embed binding needs an instance host");
         }
+    }
+
+    private static void validateForumInput(JSONObject hooks) throws JSONException {
+        if (!hooks.has("forum.assets") && !hooks.has("forum.file") && !hooks.has("forum.request")) return;
+        for (String id : new String[]{"forum.assets", "forum.file", "forum.request"}) {
+            JSONObject spec = hooks.getJSONObject(id);
+            JSONObject target = spec.getJSONObject("target");
+            boolean request = id.equals("forum.request");
+            int count = request ? 2 : 1;
+            if (!spec.getBoolean("enabled") || target.getBoolean("static")
+                    || target.getInt("parameterCount") != count
+                    || target.getJSONObject("parameterTypes").length() != count
+                    || !(request ? "void" : "java.lang.String").equals(target.getString("returnType"))) {
+                throw new JSONException("Invalid forum target: " + id);
+            }
+        }
+        JSONObject assets = hooks.getJSONObject("forum.assets");
+        requireExactSelectorString(assets.get("splitMethod"), "forum split method");
+        requireExactSelectorString(assets.get("contextField"), "forum context");
+        requireExactSelectorString(assets.get("pathField"), "forum asset path");
+        requireExactSelectorString(hooks.getJSONObject("forum.file").get("pathField"), "forum file path");
+        if (!assets.getString("sourceHash").matches("[0-9a-f]{40}"))
+            throw new JSONException("Invalid Hermes source hash");
+        JSONObject modules = assets.getJSONObject("modules");
+        Set<Integer> seen = new java.util.HashSet<>();
+        for (String name : new String[]{"react", "native", "jsx", "channels", "markup", "post", "gridHeader",
+                "listBody", "preview", "beginning", "header", "shared"}) {
+            Object value = modules.get(name);
+            if (!(value instanceof Integer) || (Integer) value < 0 || !seen.add((Integer) value)) {
+                throw new JSONException("Invalid forum module: " + name);
+            }
+        }
+        if (modules.length() != seen.size()) throw new JSONException("Unexpected forum modules");
+        JSONObject request = hooks.getJSONObject("forum.request");
+        for (String name : new String[]{"resolveMethod", "contextMethod", "emitMethod", "nativeModule"})
+            requireExactSelectorString(request.get(name), name);
     }
 
     private static void validatePollInput(JSONObject hooks) throws JSONException {

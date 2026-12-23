@@ -22,10 +22,16 @@ public final class HookConfigurationLoader {
     @Nullable
     public static HookConfiguration load(String moduleApkPath, int versionCode)
             throws IOException, JSONException {
+        String json = readAsset(moduleApkPath, CONFIG_DIRECTORY + versionCode + ".json");
+        return json == null ? null : HookConfiguration.parse(json, versionCode);
+    }
+
+    @Nullable
+    public static String readAsset(String moduleApkPath, String assetPath) throws IOException {
         if (moduleApkPath == null || moduleApkPath.isEmpty()) {
             throw new IOException("Module APK unavailable for hook profile loading");
         }
-        String path = "assets/" + CONFIG_DIRECTORY + versionCode + ".json";
+        String path = "assets/" + assetPath;
         try (ZipFile apk = new ZipFile(moduleApkPath)) {
             ZipEntry asset = apk.getEntry(path);
             if (asset == null) {
@@ -40,7 +46,7 @@ public final class HookConfigurationLoader {
                 while ((read = reader.read(buffer)) != -1) {
                     json.append(buffer, 0, read);
                 }
-                return HookConfiguration.parse(json.toString(), versionCode);
+                return json.toString();
             }
         }
     }

@@ -9,7 +9,10 @@
     "poll.bind",
     "poll.answerBind",
     "poll.textSet",
-    "poll.accessibilitySet"
+    "poll.accessibilitySet",
+    "forum.assets",
+    "forum.file",
+    "forum.request"
   ],
   "iconClick": {
     "enabled": true,
@@ -50,6 +53,69 @@
     }
   },
   "hooks": {
+    "forum.assets": {
+      "enabled": true,
+      "target": {
+        "class": "com.facebook.react.bridge.JSBundleLoader$Companion$createAssetLoader$1",
+        "name": "loadScript",
+        "static": false,
+        "parameterCount": 1,
+        "returnType": "java.lang.String",
+        "parameterTypes": {
+          "0": "com.facebook.react.bridge.JSBundleLoaderDelegate"
+        }
+      },
+      "splitMethod": "loadSplitBundleFromFile",
+      "contextField": "$context",
+      "pathField": "$assetUrl",
+      "sourceHash": "81093651d0f9165fb59db2f51585253a61cc1aec",
+      "modules": {
+        "markup": 4122,
+        "react": 31,
+        "native": 27,
+        "jsx": 33,
+        "channels": 1348,
+        "post": 11116,
+        "gridHeader": 11118,
+        "listBody": 11139,
+        "preview": 11140,
+        "beginning": 11499,
+        "header": 10076,
+        "shared": 10084
+      }
+    },
+    "forum.file": {
+      "pathField": "$fileName",
+      "enabled": true,
+      "target": {
+        "class": "com.facebook.react.bridge.JSBundleLoader$Companion$createFileLoader$1",
+        "name": "loadScript",
+        "static": false,
+        "parameterCount": 1,
+        "returnType": "java.lang.String",
+        "parameterTypes": {
+          "0": "com.facebook.react.bridge.JSBundleLoaderDelegate"
+        }
+      }
+    },
+    "forum.request": {
+      "enabled": true,
+      "target": {
+        "class": "com.discord.cache.CacheModule",
+        "name": "getItem",
+        "static": false,
+        "parameterCount": 2,
+        "returnType": "void",
+        "parameterTypes": {
+          "0": "java.lang.String",
+          "1": "com.facebook.react.bridge.Promise"
+        }
+      },
+      "resolveMethod": "resolve",
+      "contextMethod": "getReactApplicationContext",
+      "emitMethod": "emitDeviceEvent",
+      "nativeModule": "NativeCacheModule"
+    },
     "message.bind": {
       "target": {
         "class": "com.discord.chat.presentation.message.MessageView",

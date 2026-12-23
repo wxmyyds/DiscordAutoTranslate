@@ -18,7 +18,8 @@ const exact = value => typeof value === 'string' && value.trim() === value
     && value.length > 0 && !value.includes('*');
 const integer = value => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
 const ids = ['message.bind', 'message.render', 'message.textConversion', 'embed.bind',
-    'poll.bind', 'poll.answerBind', 'poll.textSet', 'poll.accessibilitySet'];
+    'poll.bind', 'poll.answerBind', 'poll.textSet', 'poll.accessibilitySet',
+    'forum.assets', 'forum.file', 'forum.request'];
 const sameKeys = (value, names) => object(value) && Object.keys(value).length === names.length
     && names.every(name => Object.hasOwn(value, name));
 function fieldPath(value, where) {
@@ -37,8 +38,8 @@ function validate(profile) {
     check(profile.versionCode === Number(version), 'filename/versionCode mismatch');
     check(Array.isArray(profile.requiredHooks) && profile.requiredHooks.length === ids.length
         && new Set(profile.requiredHooks).size === ids.length
-        && ids.every(id => profile.requiredHooks.includes(id)), 'requiredHooks must contain all eight IDs exactly once');
-    check(sameKeys(profile.hooks, ids), 'hooks must contain exactly the eight supported IDs');
+        && ids.every(id => profile.requiredHooks.includes(id)), 'requiredHooks must contain all eleven IDs exactly once');
+    check(sameKeys(profile.hooks, ids), 'hooks must contain exactly the eleven supported IDs');
     for (const id of ids) {
         const spec = profile.hooks?.[id];
         if (!object(spec)) { check(false, `${id}: missing object`); continue; }
@@ -80,6 +81,23 @@ function validate(profile) {
                 : !Object.hasOwn(spec, 'modelArgument') && !Object.hasOwn(spec, 'messageIdArgument'), `${id}: conflicting inputs`);
             check(object(spec.host) && (spec.host.source === 'this' && !Object.hasOwn(spec.host, 'field')
                 || spec.host.source === 'field' && exact(spec.host.field)), `${id}: unique host`);
+        }
+        if (id.startsWith('forum.')) {
+            const request = id === 'forum.request';
+            check(spec.enabled === true && target.static === false && count === (request ? 2 : 1)
+                && target.returnType === (request ? 'void' : 'java.lang.String'), id + ': signature');
+            if (request) {
+                for (const key of ['nativeModule', 'resolveMethod', 'contextMethod', 'emitMethod'])
+                    check(exact(spec[key]), id + '.' + key);
+            } else check(exact(spec.pathField), id + '.pathField');
+            if (id === 'forum.assets') {
+                check(exact(spec.contextField) && exact(spec.splitMethod)
+                    && /^[a-f0-9]{40}$/.test(spec.sourceHash), id + ': Hermes binding');
+                const names = ['react', 'native', 'jsx', 'channels', 'markup', 'post', 'gridHeader',
+                    'listBody', 'preview', 'beginning', 'header', 'shared'];
+                check(sameKeys(spec.modules, names) && Object.values(spec.modules).every(n => integer(n) && n >= 0)
+                    && new Set(Object.values(spec.modules)).size === names.length, id + ': Metro IDs');
+            }
         }
         if (id.startsWith('poll.')) {
             check(spec.enabled === true && target.static === false, `${id}: enabled instance required`);

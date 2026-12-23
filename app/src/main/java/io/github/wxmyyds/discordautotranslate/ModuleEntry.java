@@ -25,6 +25,7 @@ import io.github.wxmyyds.discordautotranslate.hooks.RerenderRegistry;
 import io.github.wxmyyds.discordautotranslate.hooks.StructurableTextFactory;
 import io.github.wxmyyds.discordautotranslate.hooks.MessageHooks;
 import io.github.wxmyyds.discordautotranslate.hooks.PollHooks;
+import io.github.wxmyyds.discordautotranslate.hooks.ForumHooks;
 import io.github.wxmyyds.discordautotranslate.hooks.RenderDispatcher;
 import io.github.wxmyyds.discordautotranslate.hooks.HookRuntime;
 
@@ -105,7 +106,12 @@ public class ModuleEntry extends XposedModule {
                 ProjectLog.info("hot reload rejected: no successfully installed runtime; restart Discord required");
                 return false;
             }
+            if (!ForumHooks.prepareReload()) {
+                ProjectLog.warn("Forum components already installed; restart Discord to update the module");
+                return false;
+            }
             Bundle state = new Bundle();
+            state.putString("codeCache", codeCache.getAbsolutePath());
             if (hookConfiguration != null) {
                 state.putInt("hookVersionCode", hookConfiguration.versionCode());
             }
@@ -164,7 +170,7 @@ public class ModuleEntry extends XposedModule {
         reloadConfig();
         if (restored != null && recovered != null) {
             try {
-                install(recovered, restored);
+                install(recovered, restored, new java.io.File(((Bundle) savedState).getString("codeCache")));
                 installed = true;
             } catch (Throwable t) {
                 installed = false;
@@ -233,7 +239,7 @@ public class ModuleEntry extends XposedModule {
                 ProjectLog.warn("no hook profile for Discord versionCode=" + versionCode);
                 return;
             }
-            install(cl, config);
+            install(cl, config, context.getCodeCacheDir());
             installed = true;
         } catch (Throwable t) {
             ProjectLog.info("configured hook installation failed errorClass="
@@ -243,7 +249,10 @@ public class ModuleEntry extends XposedModule {
         }
     }
 
-    private void install(ClassLoader cl, HookConfiguration config) {
+    private java.io.File codeCache;
+
+    private void install(ClassLoader cl, HookConfiguration config, java.io.File codeCache) {
+        this.codeCache = codeCache;
         if (restartRequired) {
             throw new IllegalStateException("Runtime lifecycle incomplete; restart Discord required");
         }
@@ -263,6 +272,8 @@ public class ModuleEntry extends XposedModule {
             MessageHooks.install(this, cl, config, installedHookIds, hooks);
             EmbedHooks.install(this, cl, config, installedHookIds, hooks);
             PollHooks.install(this, cl, config, installedHookIds, hooks);
+            ForumHooks.install(this, cl, config, installedHookIds, hooks,
+                    getModuleApplicationInfo().sourceDir, codeCache);
             if (!config.hasAllRequiredHooks(installedHookIds)) {
                 throw new IllegalStateException("incomplete configured hook installation");
             }
@@ -334,6 +345,7 @@ public class ModuleEntry extends XposedModule {
             StateStore.get().onNewGeneration();
             HookBridge.get().reset();
             TranslationCache.reset();
+            ForumHooks.reset();
             RerenderRegistry.clear();
             StructurableTextFactory.reset();
             ModuleResources.reset();

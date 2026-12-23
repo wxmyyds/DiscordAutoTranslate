@@ -9,7 +9,10 @@
     "poll.bind",
     "poll.answerBind",
     "poll.textSet",
-    "poll.accessibilitySet"
+    "poll.accessibilitySet",
+    "forum.assets",
+    "forum.file",
+    "forum.request"
   ],
   "iconClick": {
     "enabled": true,
@@ -44,6 +47,69 @@
     }
   },
   "hooks": {
+    "forum.assets": {
+      "enabled": true,
+      "target": {
+        "class": "com.facebook.react.bridge.JSBundleLoader$Companion$createAssetLoader$1",
+        "name": "loadScript",
+        "static": false,
+        "parameterCount": 1,
+        "returnType": "java.lang.String",
+        "parameterTypes": {
+          "0": "com.facebook.react.bridge.JSBundleLoaderDelegate"
+        }
+      },
+      "splitMethod": "loadSplitBundleFromFile",
+      "contextField": "$context",
+      "pathField": "$assetUrl",
+      "sourceHash": "600274016f47c33dfe810789afd40a81318f4c34",
+      "modules": {
+        "markup": 5738,
+        "react": 19,
+        "native": 17,
+        "jsx": 21,
+        "channels": 4855,
+        "post": 13129,
+        "gridHeader": 13131,
+        "listBody": 13152,
+        "preview": 13153,
+        "beginning": 13421,
+        "header": 14046,
+        "shared": 14053
+      }
+    },
+    "forum.file": {
+      "pathField": "$fileName",
+      "enabled": true,
+      "target": {
+        "class": "com.facebook.react.bridge.JSBundleLoader$Companion$createFileLoader$1",
+        "name": "loadScript",
+        "static": false,
+        "parameterCount": 1,
+        "returnType": "java.lang.String",
+        "parameterTypes": {
+          "0": "com.facebook.react.bridge.JSBundleLoaderDelegate"
+        }
+      }
+    },
+    "forum.request": {
+      "enabled": true,
+      "target": {
+        "class": "com.discord.device.CacheModule",
+        "name": "getItem",
+        "static": false,
+        "parameterCount": 2,
+        "returnType": "void",
+        "parameterTypes": {
+          "0": "java.lang.String",
+          "1": "com.facebook.react.bridge.Promise"
+        }
+      },
+      "resolveMethod": "resolve",
+      "contextMethod": "getReactApplicationContext",
+      "emitMethod": "emitDeviceEvent",
+      "nativeModule": "NativeCacheModule"
+    },
     "message.bind": {
       "target": {
         "class": "com.discord.chat.presentation.message.MessageView",
@@ -51,8 +117,15 @@
         "static": false,
         "parameterCount": 7,
         "parameterTypes": {
-          "0": "com.discord.chat.bridge.Message"
-        }
+          "0": "com.discord.chat.bridge.Message",
+          "1": "ga.c",
+          "2": "d9.b",
+          "3": "r9.c",
+          "4": "kotlin.jvm.functions.Function0",
+          "5": "boolean",
+          "6": "boolean"
+        },
+        "returnType": "void"
       },
       "modelArgument": 0,
       "messageIdGetter": "getId",
@@ -81,8 +154,44 @@
         "parameterTypes": {
           "0": "com.discord.chat.presentation.message.view.MessageContentView",
           "1": "m9.f0",
-          "2": "l8.h"
-        }
+          "2": "l8.h",
+          "3": "java.lang.String",
+          "4": "boolean",
+          "5": "boolean",
+          "6": "boolean",
+          "7": "boolean",
+          "8": "boolean",
+          "9": "kotlin.jvm.functions.Function1",
+          "10": "kotlin.jvm.functions.Function1",
+          "11": "l10.b",
+          "12": "l10.b",
+          "13": "kotlin.jvm.functions.Function1",
+          "14": "kotlin.jvm.functions.Function2",
+          "15": "l10.d",
+          "16": "kotlin.jvm.functions.Function1",
+          "17": "kotlin.jvm.functions.Function1",
+          "18": "kotlin.jvm.functions.Function1",
+          "19": "kotlin.jvm.functions.Function0",
+          "20": "kotlin.jvm.functions.Function1",
+          "21": "kotlin.jvm.functions.Function1",
+          "22": "kotlin.jvm.functions.Function1",
+          "23": "kotlin.jvm.functions.Function1",
+          "24": "kotlin.jvm.functions.Function1",
+          "25": "kotlin.jvm.functions.Function1",
+          "26": "int",
+          "27": "int",
+          "28": "boolean",
+          "29": "java.lang.String",
+          "30": "java.lang.String",
+          "31": "java.lang.Integer",
+          "32": "o8.c",
+          "33": "uh.i",
+          "34": "java.lang.Float",
+          "35": "boolean",
+          "36": "int",
+          "37": "int"
+        },
+        "returnType": "void"
       },
       "identitySource": "argument",
       "viewArgument": 0,
@@ -98,7 +207,35 @@
         "returnType": "oj.c",
         "parameterTypes": {
           "0": "l8.h",
-          "1": "android.content.Context"
+          "1": "android.content.Context",
+          "2": "java.lang.String",
+          "3": "boolean",
+          "4": "boolean",
+          "5": "boolean",
+          "6": "boolean",
+          "7": "android.text.TextPaint",
+          "8": "boolean",
+          "9": "kotlin.jvm.functions.Function1",
+          "10": "kotlin.jvm.functions.Function1",
+          "11": "l10.b",
+          "12": "l10.b",
+          "13": "kotlin.jvm.functions.Function1",
+          "14": "kotlin.jvm.functions.Function2",
+          "15": "l10.d",
+          "16": "kotlin.jvm.functions.Function1",
+          "17": "kotlin.jvm.functions.Function1",
+          "18": "kotlin.jvm.functions.Function1",
+          "19": "kotlin.jvm.functions.Function1",
+          "20": "kotlin.jvm.functions.Function1",
+          "21": "kotlin.jvm.functions.Function1",
+          "22": "kotlin.jvm.functions.Function1",
+          "23": "kotlin.jvm.functions.Function0",
+          "24": "kotlin.jvm.functions.Function1",
+          "25": "uh.i",
+          "26": "float",
+          "27": "java.lang.Float",
+          "28": "boolean",
+          "29": "int"
         }
       },
       "contentArgument": 0,

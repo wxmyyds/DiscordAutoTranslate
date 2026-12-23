@@ -47,7 +47,7 @@ public final class HookBridge {
     /** 正文视图 → 消息 ID（有界，避免列表回收后无限增长）。 */
     private final Map<View, String> viewToMessageId = boundedMap(512);
 
-    /** Bounded server/channel locations; only native message row bindings own these records. */
+    /** Bounded server/channel locations; native rows and forum bindings own these records. */
     private final Map<String, MessageLocation> messageLocations = boundedMap(512);
 
     void rememberMessageLocation(String messageId, MessageLocation location) {
@@ -322,13 +322,25 @@ public final class HookBridge {
                         contentHashOf(ex, config));
     }
 
+    boolean forumAllowed(String row) { return translationAllowed(row, config); }
+
+    String forumStateKey(String row, int slot, Object original) {
+        TextExtractor.Result source = TextExtractor.extract(original);
+        if (source == null || source.text.trim().isEmpty()) return null;
+        return stateKey(row, FORUM_KEY_PREFIX + slot + "\u0000", contentHashOf(source, config));
+    }
+
+    static boolean isForumKey(String key) {
+        return key != null && key.contains(FORUM_KEY_PREFIX);
+    }
+
     static boolean isPollKey(@Nullable String key) {
         return key != null && key.contains(POLL_KEY_PREFIX);
     }
 
     /** Card segment keys are isolated from canonical body IDs. */
     public static boolean isCardKey(@Nullable String key) {
-        return key != null && (key.contains(EMBED_KEY_PREFIX) || key.contains(POLL_KEY_PREFIX));
+        return key != null && (key.contains(EMBED_KEY_PREFIX) || isPollKey(key) || isForumKey(key));
     }
 
     /**
@@ -347,7 +359,7 @@ public final class HookBridge {
     }
 
     static String cardIdentityOf(String key) {
-        return isPollKey(key) ? cardRowOf(key) : key.substring(0, key.lastIndexOf('\u0000'));
+        return isPollKey(key) || isForumKey(key) ? cardRowOf(key) : key.substring(0, key.lastIndexOf('\u0000'));
     }
 
     /** Scope also gates consuming retained/cached results; the existing global-off display contract stays. */
@@ -387,6 +399,7 @@ public final class HookBridge {
 
     /** Embed 状态键的分隔符；真实消息 ID（雪花 ID）不可能包含 U+0000。 */
     private static final String EMBED_KEY_PREFIX = "\u0000embed\u0000";
+    private static final String FORUM_KEY_PREFIX = "\u0000forum\u0000";
     private static final String POLL_KEY_PREFIX = "\u0000poll\u0000";
 
     // ---------------------------------------------------------------- 翻译流程
@@ -489,6 +502,10 @@ public final class HookBridge {
 
     /** A segment update also refreshes its card's aggregate progress/error icon. */
     private static void refreshTranslation(String key) {
+        if (isForumKey(key)) {
+            ForumHooks.refresh(cardRowOf(key));
+            return;
+        }
         RerenderRegistry.rerender(key);
         CardState.Card card = CardState.forKey(key);
         if (card != null && card.titleKey != null && !key.equals(card.titleKey))
@@ -524,7 +541,9 @@ public final class HookBridge {
     public void toggleShowingOriginal(String messageId) {
         if (isCardKey(messageId)) {
             CardState.Card card = CardState.toggle(messageId);
-            if (card != null) for (String key : card.keys) RerenderRegistry.rerender(key);
+            if (card == null) return;
+            if (isForumKey(messageId)) ForumHooks.refresh(cardRowOf(messageId));
+            else for (String key : card.keys) RerenderRegistry.rerender(key);
             return;
         }
         if (StateStore.get().toggle(messageId)) RerenderRegistry.rerender(messageId);

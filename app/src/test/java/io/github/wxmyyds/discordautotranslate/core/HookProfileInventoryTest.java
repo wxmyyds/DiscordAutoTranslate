@@ -37,7 +37,8 @@ public class HookProfileInventoryTest {
     @Test
     public void everyShippedProfileMatchesItsFilenameAndDeclaresInstalledHooks() throws Exception {
         Set<String> supported = Set.of("message.bind", "message.render", "message.textConversion",
-                "embed.bind", "poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet");
+                "embed.bind", "poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet",
+                "forum.assets", "forum.file", "forum.request");
         List<Path> paths;
         try (Stream<Path> files = Files.list(Path.of("src/main/assets/hook-config"))) {
             paths = files.sorted().collect(Collectors.toList());
