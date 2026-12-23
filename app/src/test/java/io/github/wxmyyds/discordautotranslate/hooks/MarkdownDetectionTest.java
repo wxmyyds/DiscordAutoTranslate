@@ -56,12 +56,12 @@ public class MarkdownDetectionTest {
         ContentNodeTestProfile.activate(ContentNodesTest.class, MarkdownDetectionTest.class);
         // These real style semantics are not in the shared fixture registry. Extend only
         // this test's active profile; do not change ContentNodeTestProfile or production.
-        JSONObject profile = new JSONObject(HookConfiguration.activeConfiguration().rawJson());
+        JSONObject profile = HookConfiguration.activeConfiguration().snapshot();
         JSONObject aliases = profile.getJSONObject("typeAliases");
         aliases.put(UnderlineContentNode.class.getName(), "UnderlineContentNode");
         aliases.put(SpoilerContentNode.class.getName(), "SpoilerContentNode");
         aliases.put(StrikethroughContentNode.class.getName(), "StrikethroughContentNode");
-        HookConfiguration.activate(HookConfiguration.parse(profile.toString(), 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(profile, 352017));
     }
 
     @After

@@ -2,8 +2,7 @@ package io.github.wxmyyds.discordautotranslate.core;
 
 import static org.junit.Assert.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -11,9 +10,7 @@ import org.junit.Test;
 /** Verify shipped metadata, not a fictional selector or a device rendering claim. */
 public class ShippedHookProfileTest {
     private static JSONObject profile(int version) throws Exception {
-        String json = Files.readString(Path.of("src/main/assets/hook-config/" + version + ".json"));
-        HookConfiguration.parse(json, version);
-        return new JSONObject(json);
+        return DiscordVersions.find(version).configuration().snapshot();
     }
 
     @Test
@@ -62,7 +59,40 @@ public class ShippedHookProfileTest {
     }
 
     @Test
-    public void currentMessageSelectorsRetainTheirShippedPartialConstraints() throws Exception {
+    public void forumMetadataMustBeCompleteAndUnambiguous() throws Exception {
+        for (int version : new int[]{340013, 352017}) {
+            JSONObject root = profile(version);
+            JSONObject hooks = root.getJSONObject("hooks");
+            JSONObject bundles = hooks.getJSONObject("forum.assets").getJSONObject("bundles");
+            String baseHash = version == 340013
+                    ? "81093651d0f9165fb59db2f51585253a61cc1aec"
+                    : "600274016f47c33dfe810789afd40a81318f4c34";
+            JSONObject modules = bundles.getJSONObject(baseHash);
+            assertEquals(version == 340013 ? 11116 : 13129, modules.getInt("post"));
+            assertEquals(version == 340013 ? 11499 : 13421, modules.getInt("beginning"));
+            if (version == 352017) {
+                JSONObject ota = bundles.getJSONObject("35c3e2d61efe0eba0547251a6e3be9851b983cf0");
+                assertEquals(13160, ota.getInt("post"));
+                assertEquals(13452, ota.getInt("beginning"));
+                assertEquals(5770, ota.getInt("markup"));
+                assertEquals(4885, ota.getInt("channels"));
+            }
+            assertEquals(version == 340013 ? "com.discord.cache.CacheModule" : "com.discord.device.CacheModule",
+                    hooks.getJSONObject("forum.request").getJSONObject("target").getString("class"));
+            int preview = modules.getInt("preview");
+            modules.put("preview", modules.getInt("listBody"));
+            assertThrows(org.json.JSONException.class, () -> HookConfiguration.fromDefinitions(root, version));
+            modules.put("preview", preview);
+            bundles.put("not-a-hash", new JSONObject(modules.toString()));
+            assertThrows(org.json.JSONException.class, () -> HookConfiguration.fromDefinitions(root, version));
+            bundles.remove("not-a-hash");
+            hooks.remove("forum.request");
+            assertThrows(org.json.JSONException.class, () -> HookConfiguration.fromDefinitions(root, version));
+        }
+    }
+
+    @Test
+    public void currentMessageSelectorsRequireFullSmaliSignatures() throws Exception {
         JSONObject hooks = profile(352017).getJSONObject("hooks");
         String[] ids = {"message.bind", "message.render", "message.textConversion"};
         String[] names = {"f", "c", "B0"};
@@ -78,14 +108,13 @@ public class ShippedHookProfileTest {
             assertEquals(counts[i], target.getInt("parameterCount"));
             assertEquals(i != 0, target.getBoolean("static"));
             JSONObject constraints = target.getJSONObject("parameterTypes");
-            assertEquals(types[i].length, constraints.length());
-            assertTrue(constraints.length() < counts[i]);
+            assertEquals(counts[i], constraints.length());
             for (int j = 0; j < types[i].length; j++) {
                 assertEquals(types[i][j], constraints.getString(Integer.toString(j)));
             }
         }
-        assertFalse(hooks.getJSONObject("message.bind").getJSONObject("target").has("returnType"));
-        assertFalse(hooks.getJSONObject("message.render").getJSONObject("target").has("returnType"));
+        assertEquals("void", hooks.getJSONObject("message.bind").getJSONObject("target").getString("returnType"));
+        assertEquals("void", hooks.getJSONObject("message.render").getJSONObject("target").getString("returnType"));
         assertEquals("oj.c", hooks.getJSONObject("message.textConversion")
                 .getJSONObject("target").getString("returnType"));
     }
@@ -126,7 +155,7 @@ public class ShippedHookProfileTest {
         JSONObject host = embed.getJSONObject("host");
         assertEquals("this", host.getString("source"));
         assertEquals(1, host.length());
-        assertEquals(8, root.getJSONArray("requiredHooks").length());
+        assertEquals(11, root.getJSONArray("requiredHooks").length());
         assertEquals("embed.bind", root.getJSONArray("requiredHooks").getString(3));
         JSONObject types = root.getJSONObject("types");
         assertEquals("n7.c", types.getString("Embed"));
@@ -204,8 +233,8 @@ public class ShippedHookProfileTest {
                 {"com.discord.chat.presentation.message.view.polls.PollAnswerViewHolder", "int"},
                 {"java.lang.CharSequence"}, {"java.lang.CharSequence"}
         };
-        assertEquals(8, hooks.length());
-        assertEquals(8, root.getJSONArray("requiredHooks").length());
+        assertEquals(11, hooks.length());
+        assertEquals(11, root.getJSONArray("requiredHooks").length());
         for (int i = 0; i < ids.length; i++) {
             JSONObject hook = hooks.getJSONObject(ids[i]);
             JSONObject target = hook.getJSONObject("target");
@@ -291,7 +320,7 @@ public class ShippedHookProfileTest {
                     case 11: answer.put("positionArgument", -1); break;
                 }
                 assertThrows(org.json.JSONException.class,
-                        () -> HookConfiguration.parse(root.toString(), version));
+                        () -> HookConfiguration.fromDefinitions(root, version));
             }
         }
     }
@@ -309,7 +338,7 @@ public class ShippedHookProfileTest {
                 case 4: embed.getJSONObject("target").put("static", true); break;
             }
             assertThrows(org.json.JSONException.class,
-                    () -> HookConfiguration.parse(root.toString(), 352017));
+                    () -> HookConfiguration.fromDefinitions(root, 352017));
         }
     }
 
@@ -317,7 +346,7 @@ public class ShippedHookProfileTest {
     public void olderProfileUsesNativeMessageIdentityReplyAndRichEmbedMetadata() throws Exception {
         JSONObject root = profile(340013);
         JSONObject hooks = root.getJSONObject("hooks");
-        assertEquals(8, hooks.length());
+        assertEquals(11, hooks.length());
         JSONObject bind = hooks.getJSONObject("message.bind");
         assertEquals(0, bind.getInt("modelArgument"));
         assertEquals("getId", bind.getString("messageIdGetter"));
@@ -364,7 +393,8 @@ public class ShippedHookProfileTest {
         assertEquals("itemView", host.getString("field"));
         assertEquals(2, host.length());
         assertEquals("[\"message.bind\",\"message.render\",\"message.textConversion\",\"embed.bind\","
-                        + "\"poll.bind\",\"poll.answerBind\",\"poll.textSet\",\"poll.accessibilitySet\"]",
+                        + "\"poll.bind\",\"poll.answerBind\",\"poll.textSet\",\"poll.accessibilitySet\","
+                        + "\"forum.assets\",\"forum.file\",\"forum.request\"]",
                 root.getJSONArray("requiredHooks").toString());
         JSONObject members = root.getJSONObject("members");
         assertFalse(members.has("getMessageId"));

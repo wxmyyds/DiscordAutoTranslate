@@ -11,23 +11,20 @@ import java.lang.reflect.Modifier;
 import java.util.Iterator;
 import java.util.Set;
 
-/** Parsed, version-specific Discord hook metadata. */
+/** Validated in-memory bindings built by a DiscordVersion. */
 public final class HookConfiguration {
     private static volatile HookConfiguration active;
 
     private final int versionCode;
-    private final String rawJson;
     private final JSONObject root;
 
-    private HookConfiguration(int versionCode, String rawJson, JSONObject root) {
+    private HookConfiguration(int versionCode, JSONObject root) {
         this.versionCode = versionCode;
-        this.rawJson = rawJson;
         this.root = root;
     }
 
-    public static HookConfiguration parse(String json, int expectedVersionCode)
+    public static HookConfiguration fromDefinitions(JSONObject root, int expectedVersionCode)
             throws JSONException {
-        JSONObject root = new JSONObject(json);
         if (root.optInt("schemaVersion", -1) != 1) {
             throw new JSONException("unsupported hook config schemaVersion");
         }
@@ -42,8 +39,9 @@ public final class HookConfiguration {
         validateHookSelectors(hooks);
         validateEmbedInput(hooks);
         validatePollInput(hooks);
+        validateForumInput(hooks);
         validateNodeConstructors(root);
-        return new HookConfiguration(versionCode, json, root);
+        return new HookConfiguration(versionCode, root);
     }
 
     private static void validateHookSelectors(JSONObject hooks) throws JSONException {
@@ -149,6 +147,50 @@ public final class HookConfiguration {
         if (embed.getJSONObject("target").getBoolean("static")) {
             throw new JSONException("Embed binding needs an instance host");
         }
+    }
+
+    private static void validateForumInput(JSONObject hooks) throws JSONException {
+        if (!hooks.has("forum.assets") && !hooks.has("forum.file") && !hooks.has("forum.request")) return;
+        for (String id : new String[]{"forum.assets", "forum.file", "forum.request"}) {
+            JSONObject spec = hooks.getJSONObject(id);
+            JSONObject target = spec.getJSONObject("target");
+            boolean request = id.equals("forum.request");
+            int count = request ? 2 : 1;
+            if (!spec.getBoolean("enabled") || target.getBoolean("static")
+                    || target.getInt("parameterCount") != count
+                    || target.getJSONObject("parameterTypes").length() != count
+                    || !(request ? "void" : "java.lang.String").equals(target.getString("returnType"))) {
+                throw new JSONException("Invalid forum target: " + id);
+            }
+        }
+        JSONObject assets = hooks.getJSONObject("forum.assets");
+        requireExactSelectorString(assets.get("splitMethod"), "forum split method");
+        requireExactSelectorString(assets.get("contextField"), "forum context");
+        requireExactSelectorString(assets.get("pathField"), "forum asset path");
+        requireExactSelectorString(hooks.getJSONObject("forum.file").get("pathField"), "forum file path");
+        JSONObject bundles = assets.getJSONObject("bundles");
+        if (bundles.length() == 0) throw new JSONException("Missing Hermes bindings");
+        Iterator<String> hashes = bundles.keys();
+        while (hashes.hasNext()) {
+            String hash = hashes.next();
+            if (!hash.matches("[0-9a-f]{40}")) throw new JSONException("Invalid Hermes source hash");
+            validateModules(bundles.getJSONObject(hash));
+        }
+        JSONObject request = hooks.getJSONObject("forum.request");
+        for (String name : new String[]{"resolveMethod", "contextMethod", "emitMethod", "nativeModule"})
+            requireExactSelectorString(request.get(name), name);
+    }
+
+    private static void validateModules(JSONObject modules) throws JSONException {
+        Set<Integer> seen = new java.util.HashSet<>();
+        for (String name : new String[]{"react", "native", "jsx", "channels", "markup", "post", "gridHeader",
+                "listBody", "preview", "beginning", "header", "shared"}) {
+            Object value = modules.get(name);
+            if (!(value instanceof Integer) || (Integer) value < 0 || !seen.add((Integer) value)) {
+                throw new JSONException("Invalid forum module: " + name);
+            }
+        }
+        if (modules.length() != seen.size()) throw new JSONException("Unexpected forum modules");
     }
 
     private static void validatePollInput(JSONObject hooks) throws JSONException {
@@ -347,8 +389,13 @@ public final class HookConfiguration {
         return versionCode;
     }
 
-    public String rawJson() {
-        return rawJson;
+    public JSONObject snapshot() throws JSONException {
+        return new JSONObject(root.toString());
+    }
+
+    @Nullable
+    public JSONObject forumModules(String sourceHash) throws JSONException {
+        return hook("forum.assets").getJSONObject("bundles").optJSONObject(sourceHash);
     }
 
     public boolean isEnabled(String hookId) {

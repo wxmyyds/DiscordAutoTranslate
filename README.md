@@ -10,15 +10,16 @@ Discord Android 的 LSPosed 自动翻译模块，基于 LibXposed API 102。消�
 - 保留宿主 Markdown 结构、链接、表情、提及和代码节点。无法严格对应原结构的译文会被拒绝，继续显示原文。
 - 回复预览跟随被引用消息的已有译文和显示选择；引用本身不发起翻译请求。
 - 投票标题控制整卡原文/译文切换，保留选项、图片及投票行为。图片选项仅翻译无障碍描述。
+- 论坛帖子卡片支持标题和可见正文预览翻译，右上角按钮切换整卡；详情页标题支持独立翻译，正文沿用消息翻译。范围规则使用帖子频道 ID。
 - 独立设置页支持目标语言、API、三种供应商协议、流式请求、配置检查和翻译测试。
 - 翻译范围支持服务器/频道规则：频道优先于服务器，未命中时使用默认策略；通过手动输入 ID 添加，备注不参与匹配。
 
 | Discord Stable | versionCode | 已接入能力 | Discord 安装包 |
 |---|---|---|---|
-| 340.13 | 340013 | 正文、回复预览、富 Embed、投票 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQC_FsEpTW9pQYQTZZX4XrKJAUecfhaG98Q7V0cyTK1MIqg?e=QTqag5) |
-| 352.17 | 352017 | 正文、回复预览、富 Embed、投票 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQCbMILHoJWrQYp5eeZrkUTAAT85sbCHsOEhamnOonbWzCg?e=qh9gUL) |
+| 340.13 | 340013 | 正文、回复预览、富 Embed、投票、论坛 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQC_FsEpTW9pQYQTZZX4XrKJAUecfhaG98Q7V0cyTK1MIqg?e=QTqag5) |
+| 352.17 | 352017 | 正文、回复预览、富 Embed、投票、论坛 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQCbMILHoJWrQYp5eeZrkUTAAT85sbCHsOEhamnOonbWzCg?e=qh9gUL) |
 
-仅支持表中列出的 Discord 版本。暂不支持帖子预览、图片 OCR、语音及界面文本翻译。
+仅支持表中列出的 Discord 版本。论坛适配按实际加载的前端资源（含已核实的 OTA 热更新包）精确匹配。Discord 下发尚未适配的新前端包时不会加载论坛脚本，不影响普通消息翻译；脚本已加载时更新模块须重启 Discord。暂不支持聊天中的帖子链接预览、图片 OCR、语音及其他界面文本翻译。
 
 ## 安装与设置
 

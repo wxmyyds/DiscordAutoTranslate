@@ -3,28 +3,34 @@ package io.github.wxmyyds.discordautotranslate.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-/** Every added profile is parsed by production code; this cannot verify host signatures. */
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersion;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
+
+/** Every registered version builds a valid in-memory configuration; this cannot verify host signatures. */
 public class HookProfileInventoryTest {
+    @Test
+    public void unknownVersionReturnsNullWithoutFallback() {
+        assertNull(DiscordVersions.find(999999));
+        assertNull(DiscordVersions.find(0));
+    }
+
     @Test
     public void bothShippedBodyRenderersDeclarePrivateShadowGetter() throws Exception {
         for (int version : new int[]{340013, 352017}) {
-            String json = Files.readString(Path.of("src/main/assets/hook-config/" + version + ".json"));
-            HookConfiguration config = HookConfiguration.parse(json, version);
+            DiscordVersion impl = DiscordVersions.find(version);
+            assertNotNull("Missing version implementation " + version, impl);
+            HookConfiguration config = impl.configuration();
             JSONObject render = config.hook("message.render");
             assertNotNull("Body render metadata missing for " + version, render);
             assertTrue("Shadow getter must be an explicit string for " + version,
@@ -35,23 +41,19 @@ public class HookProfileInventoryTest {
     }
 
     @Test
-    public void everyShippedProfileMatchesItsFilenameAndDeclaresInstalledHooks() throws Exception {
+    public void everyRegisteredVersionDeclaresUniqueVersionAndAllInstalledHooks() throws Exception {
         Set<String> supported = Set.of("message.bind", "message.render", "message.textConversion",
-                "embed.bind", "poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet");
-        List<Path> paths;
-        try (Stream<Path> files = Files.list(Path.of("src/main/assets/hook-config"))) {
-            paths = files.sorted().collect(Collectors.toList());
-        }
-        assertFalse("No shipped hook profiles", paths.isEmpty());
-        for (Path path : paths) {
-            String filename = path.getFileName().toString();
-            assertTrue("Only exact numeric version files: " + filename,
-                    filename.matches("[1-9][0-9]*\\.json"));
-            int version = Integer.parseInt(filename.substring(0, filename.length() - 5));
-            String json = Files.readString(path);
-            HookConfiguration config = HookConfiguration.parse(json, version);
+                "embed.bind", "poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet",
+                "forum.assets", "forum.file", "forum.request");
+        DiscordVersion[] versions = DiscordVersions.all();
+        assertTrue("No registered Discord versions", versions.length > 0);
+        Set<Integer> seenVersions = new HashSet<>();
+        for (DiscordVersion impl : versions) {
+            int version = impl.versionCode();
+            assertTrue("Duplicate versionCode: " + version, seenVersions.add(version));
+            HookConfiguration config = impl.configuration();
             assertEquals(version, config.versionCode());
-            JSONObject root = new JSONObject(json);
+            JSONObject root = config.snapshot();
             JSONObject hooks = root.getJSONObject("hooks");
             Set<String> configured = new HashSet<>();
             hooks.keys().forEachRemaining(configured::add);

@@ -9,8 +9,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -27,9 +26,7 @@ public class OlderPollBindingTest {
 
     @Before
     public void setup() throws Exception {
-        String json = Files.readString(Path.of("src/main/assets/hook-config/340013.json"));
-        HookConfiguration.parse(json, 340013);
-        shipped = new JSONObject(json).getJSONObject("hooks");
+        shipped = DiscordVersions.find(340013).configuration().snapshot().getJSONObject("hooks");
         questionSpec = shipped.getJSONObject("poll.bind");
         answerSpec = new JSONObject(shipped.getJSONObject("poll.answerBind").toString());
         // Only native binding class names change; every field path comes from the shipped JSON.

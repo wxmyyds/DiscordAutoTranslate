@@ -4,7 +4,12 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.util.Base64;
+
+import java.io.ByteArrayOutputStream;
 
 import androidx.annotation.Nullable;
 
@@ -144,6 +149,35 @@ public final class ModuleResources {
                 sError = resolve(ICON_ERROR);
             }
             return sError;
+        }
+    }
+
+    /** RN Image cannot access the module resource table. Render the untinted module vector once. */
+    public static String forumIconsJson(Context context) {
+        try {
+            return new org.json.JSONObject()
+                    .put("translate", encodeIcon(translateIcon(context), ICON_TRANSLATE))
+                    .put("error", encodeIcon(errorIcon(context), ICON_ERROR))
+                    .toString();
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException("Forum icon encoding failed", e);
+        }
+    }
+
+    private static String encodeIcon(@Nullable Drawable source, String name) {
+        if (source == null || source.getConstantState() == null)
+            throw new IllegalStateException("Missing icon: " + name);
+        Drawable icon = source.getConstantState().newDrawable().mutate();
+        Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+        try {
+            icon.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+            icon.draw(new Canvas(bitmap));
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                throw new IllegalStateException("Icon encoding failed: " + name);
+            return "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+        } finally {
+            bitmap.recycle();
         }
     }
 

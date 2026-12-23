@@ -4,8 +4,7 @@ import static org.junit.Assert.*;
 
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
 import io.github.wxmyyds.discordautotranslate.core.StateStore;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -47,8 +46,7 @@ public class ReplyBindingTest {
     }
 
     private JSONObject configure(int version) throws Exception {
-        JSONObject root = new JSONObject(Files.readString(Path.of(
-                "src/main/assets/hook-config/" + version + ".json")));
+        JSONObject root = DiscordVersions.find(version).configuration().snapshot();
         root.getJSONObject("types")
                 .put("Message", Message.class.getName())
                 .put("PrimitiveStructurableText", ContentNodesTest.PrimitiveStructurableText.class.getName());
@@ -60,7 +58,7 @@ public class ReplyBindingTest {
         JSONObject spec = root.getJSONObject("hooks").getJSONObject("message.bind")
                 .getJSONObject("referencedMessage");
         spec.put("loadedClass", version == 340013 ? OlderReference.class.getName() : CurrentReference.class.getName());
-        HookConfiguration.activate(HookConfiguration.parse(root.toString(), version));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(root, version));
         return spec;
     }
     private static Object reference(int version, Message message, Object system) {
@@ -151,9 +149,9 @@ public class ReplyBindingTest {
         bridge.rememberContent(ID, body);
         assertSame(entry, bridge.currentTranslation(ID, body).state);
         spec.put("messageIdGetter", "getIdNull");
-        JSONObject profile = new JSONObject(HookConfiguration.activeConfiguration().rawJson());
+        JSONObject profile = HookConfiguration.activeConfiguration().snapshot();
         profile.getJSONObject("accessors").getJSONObject("Message").put("getIdNull", "getIdNull");
-        HookConfiguration.activate(HookConfiguration.parse(profile.toString(), 340013));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(profile, 340013));
         ReplyBinding binding = ReplyBinding.read(new Message(null, null,
                 new OlderReference(new Message(body, null, null), null)), spec);
         assertNotNull(binding);

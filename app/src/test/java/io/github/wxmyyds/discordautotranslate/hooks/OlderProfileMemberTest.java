@@ -5,8 +5,7 @@ import static org.junit.Assert.*;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
 import io.github.wxmyyds.discordautotranslate.core.Reflect;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Test;
@@ -40,10 +39,10 @@ public class OlderProfileMemberTest {
     @After public void cleanup() { HookConfiguration.activate(null); }
 
     private JSONObject profile() throws Exception {
-        return new JSONObject(Files.readString(Path.of("src/main/assets/hook-config/340013.json")));
+        return DiscordVersions.find(340013).configuration().snapshot();
     }
     private static void activate(JSONObject root) throws Exception {
-        HookConfiguration.activate(HookConfiguration.parse(root.toString(), 340013));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(root, 340013));
     }
     private static Object invokeRow(String name, Class<?>[] types, Object... args) throws Exception {
         Method method = RowRefresher.class.getDeclaredMethod(name, types);

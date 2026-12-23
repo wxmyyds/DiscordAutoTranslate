@@ -47,6 +47,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify forum component bindings
+        run: node --test app/src/test/js/forum.test.cjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

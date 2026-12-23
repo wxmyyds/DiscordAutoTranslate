@@ -1,6 +1,6 @@
 # 渲染、投影与行刷新
 
-宿主签名与字段只维护在版本 [profile](../app/src/main/assets/hook-config/)，新适配流程见 [Hook 适配 Skill](../.agents/skills/discord-hook-adaptation/SKILL.md)。
+宿主签名与字段只维护在独立版本实现 [versions/](../app/src/main/java/io/github/wxmyyds/discordautotranslate/versions/)，新适配流程见 [Hook 适配 Skill](../.agents/skills/discord-hook-adaptation/SKILL.md)。
 
 ## 捕获与严格回填
 
@@ -41,6 +41,12 @@
 原生 String setter 仅在同步绑定作用域内、receiver 和原始输入都匹配时替换参数。文本选项改 label 的 `setText`，图片选项仅改图片 View 的 `setContentDescription`，不增加可见字幕。不得修改模型、答案 ID、图片、票数、百分比、选择状态或宿主点击/长按回调。
 
 `CardState` 与 Embed 共用整卡显示选择。只有当前标题有图标和切换触摸；标题失败入口重试当前所有失败段。重复绑定和编辑保留卡片选择、替换成员集合；迟到结果不重置选择。选项重放前核对当前槽位、稳定 ID、文本键及成员，避免排序/编辑后套用旧参数。
+
+## 论坛
+
+两版的论坛卡片和详情标题由 React Native 渲染。ForumHooks 在每次加载主包（随包或 OTA）时读取 Hermes 标识，匹配该版本在 `bundles` 中声明的 Metro 映射后生成对应脚本并加载 `forum.js`，仅在目标工厂内包装 JSX。卡片保留外层原生点击，右上角 Pressable 复用与消息正文一致的模块图标并切换整卡。预览只取最终可见文本槽，不解析消息 Markdown；纯媒体网格不额外显示正文。详情首行和导航标题仅在论坛上下文中替换对应帖子名。聊天链接预览不在此范围。
+
+ForumBinding 按帖子 ID 隔离首帖正文，使用帖子频道和服务器 ID 进行范围检查；标题和预览槽走 Primitive、HookBridge 和 CardState。详情只绑定标题，不移除列表成员。结果通过 React 事件按帖通知，组件重读当前段键；订阅清理、请求序号和输入身份共同阻止复用串位。带模块前缀的 Promise 由 Hook 消费，不落入宿主缓存。
 
 ## 图标与布局
 

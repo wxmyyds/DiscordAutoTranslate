@@ -119,11 +119,11 @@ public class EmojiAnchorTest {
 
     @Test
     public void unicodeEmojiReadsOnlyProfileSelectedSurrogate() throws Exception {
-        org.json.JSONObject root = new org.json.JSONObject(
-                io.github.wxmyyds.discordautotranslate.core.HookConfiguration.activeConfiguration().rawJson());
+        org.json.JSONObject root = io.github.wxmyyds.discordautotranslate.core.HookConfiguration
+                .activeConfiguration().snapshot();
         root.getJSONObject("members").put("getEmojiAnchor", "getSurrogate");
         io.github.wxmyyds.discordautotranslate.core.HookConfiguration.activate(
-                io.github.wxmyyds.discordautotranslate.core.HookConfiguration.parse(root.toString(), 352017));
+                io.github.wxmyyds.discordautotranslate.core.HookConfiguration.fromDefinitions(root, 352017));
         assertEquals("\uD83D\uDCE2", TextExtractor.nodeEmojiText(
                 new UnicodeEmojiContentNode("wrong-member", "\uD83D\uDCE2", false)));
         assertNull(TextExtractor.nodeEmojiText(

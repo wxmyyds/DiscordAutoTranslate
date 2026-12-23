@@ -108,7 +108,7 @@ public class HookConfigurationTest {
         String json = "{\"schemaVersion\":1,\"versionCode\":352017,\"hooks\":{},"
                 + "\"types\":{\"Message\":\"" + SuffixedGetterFixture.class.getName()
                 + "\"},\"accessors\":{\"Message\":{\"getContent\":\"getContent\"}}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
         assertNull(Reflect.callString(new SuffixedGetterFixture(), "getContent"));
     }
 
@@ -125,7 +125,7 @@ public class HookConfigurationTest {
                 + "\"name\":\"render\",\"static\":true,\"parameterCount\":3,"
                 + "\"parameterTypes\":{\"0\":\"" + SelectorFixture.class.getName() + "\","
                 + "\"1\":\"java.lang.String\",\"2\":\"int\"}}}}}";
-        HookConfiguration config = HookConfiguration.parse(json, 352017);
+        HookConfiguration config = HookConfiguration.fromDefinitions(new JSONObject(json), 352017);
         Method method = config.findMethod("body", getClass().getClassLoader());
 
         assertNotNull(method);
@@ -147,7 +147,7 @@ public class HookConfigurationTest {
                 .put("requiredHooks", new JSONArray().put("body"))
                 .put("hooks", new JSONObject().put("body", new JSONObject()
                         .put("enabled", enabled).put("target", target)));
-        return HookConfiguration.parse(root.toString(), 352017);
+        return HookConfiguration.fromDefinitions(root, 352017);
     }
 
     @Test
@@ -249,14 +249,14 @@ public class HookConfigurationTest {
                 .put("requiredHooks", new org.json.JSONArray().put("message.bind"))
                 .put("hooks", new org.json.JSONObject().put("message.bind",
                         new org.json.JSONObject().put("target", selector)));
-        HookConfiguration config = HookConfiguration.parse(root.toString(), 352017);
+        HookConfiguration config = HookConfiguration.fromDefinitions(root, 352017);
         assertNull(config.bindingClassLoader(String.class));
         assertNull(config.bindingClassLoader(GetterFixture.class));
         assertNull(config.bindingClassLoader(null));
         assertEquals(SelectorFixture.class.getClassLoader(),
                 config.bindingClassLoader(SelectorFixture.class));
         selector.put("name", "unavailable");
-        config = HookConfiguration.parse(root.toString(), 352017);
+        config = HookConfiguration.fromDefinitions(root, 352017);
         assertNull(config.bindingClassLoader(SelectorFixture.class));
     }
 
@@ -268,7 +268,7 @@ public class HookConfigurationTest {
                 + FieldOnlyFixture.class.getName() + "\"},\"accessors\":{"
                 + "\"TextContentNode\":{\"getContent\":\"d\"}},\"fields\":{"
                 + "\"PrimitiveStructurableText\":{\"getContent\":\"a\"}}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
 
         assertEquals("from-accessor", Reflect.callString(new ObfuscatedFixture(), "getContent"));
         assertEquals("from-field", Reflect.callString(new FieldOnlyFixture(), "getContent"));
@@ -281,7 +281,7 @@ public class HookConfigurationTest {
                 + FieldOnlyFixture.class.getName() + "\"},\"accessors\":{"
                 + "\"TextContentNode\":{\"getContent\":\"missingGetter\"}},\"fields\":{"
                 + "\"TextContentNode\":{\"getContent\":\"a\"}}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
 
         assertNull(Reflect.callString(new FieldOnlyFixture(), "getContent"));
     }
@@ -290,7 +290,7 @@ public class HookConfigurationTest {
     public void unmappedRuntimeTypesAndMembersDoNotUseImplicitNames() throws Exception {
         String json = "{\"schemaVersion\":1,\"versionCode\":352017,"
                 + "\"hooks\":{},\"types\":{}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
 
         assertNull(HookConfiguration.semanticTypeName(UnmappedAccessorFixture.class));
         assertNull(Reflect.callString(new UnmappedAccessorFixture(), "getContent"));
@@ -302,7 +302,7 @@ public class HookConfigurationTest {
         String json = "{\"schemaVersion\":1,\"versionCode\":340013,"
                 + "\"hooks\":{},\"types\":{\"TextContentNode\":\""
                 + UnmappedAccessorFixture.class.getName() + "\"}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 340013));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 340013));
 
         assertEquals("TextContentNode",
                 HookConfiguration.semanticTypeName(UnmappedAccessorFixture.class));
@@ -315,7 +315,7 @@ public class HookConfigurationTest {
                 + "\"hooks\":{},\"types\":{},\"typeAliases\":{\""
                 + UnmappedAccessorFixture.class.getName()
                 + "\":\"TextContentNode\"}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
 
         assertEquals("TextContentNode",
                 HookConfiguration.semanticTypeName(UnmappedAccessorFixture.class));
@@ -326,11 +326,11 @@ public class HookConfigurationTest {
     public void rejectsWrongVersionAndDisabledHook() throws Exception {
         String json = "{\"schemaVersion\":1,\"versionCode\":352017,"
                 + "\"requiredHooks\":[\"reply\"],\"hooks\":{\"reply\":{\"enabled\":false}}}";
-        HookConfiguration config = HookConfiguration.parse(json, 352017);
+        HookConfiguration config = HookConfiguration.fromDefinitions(new JSONObject(json), 352017);
 
         assertNull(config.findMethod("reply", getClass().getClassLoader()));
         assertFalse(config.hasAllRequiredTargets(getClass().getClassLoader()));
-        assertThrows(JSONException.class, () -> HookConfiguration.parse(json, 340013));
+        assertThrows(JSONException.class, () -> HookConfiguration.fromDefinitions(new JSONObject(json), 340013));
     }
 
     @Test
@@ -348,7 +348,7 @@ public class HookConfigurationTest {
                 + "{\"kind\":\"callback\",\"interface\":\"kotlin.jvm.functions.Function1\","
                 + "\"method\":\"invoke\",\"action\":\"toggleTranslation\"},"
                 + "{\"kind\":\"integer\",\"value\":255}]}}}";
-        HookConfiguration config = HookConfiguration.parse(json, 352017);
+        HookConfiguration config = HookConfiguration.fromDefinitions(new JSONObject(json), 352017);
         org.json.JSONObject iconClick = config.iconClickConfiguration();
 
         // Configuration parsing only; this does not instantiate a host span.
@@ -382,7 +382,7 @@ public class HookConfigurationTest {
     public void readsExplicitlyDisabledIconClickProfile() throws Exception {
         String json = "{\"schemaVersion\":1,\"versionCode\":340013,\"hooks\":{},"
                 + "\"iconClick\":{\"enabled\":false,\"reason\":\"unverified\"}}";
-        HookConfiguration config = HookConfiguration.parse(json, 340013);
+        HookConfiguration config = HookConfiguration.fromDefinitions(new JSONObject(json), 340013);
         org.json.JSONObject iconClick = config.iconClickConfiguration();
 
         assertNotNull(iconClick);
@@ -395,7 +395,7 @@ public class HookConfigurationTest {
         String json = "{\"schemaVersion\":1,\"versionCode\":352017,"
                 + "\"hooks\":{},\"types\":{\"TextContentNode\":\""
                 + SelectorFixture.class.getName() + "\"}}";
-        HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
 
         assertEquals("TextContentNode",
                 HookConfiguration.semanticTypeName(SelectorFixture.class));

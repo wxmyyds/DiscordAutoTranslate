@@ -18,6 +18,8 @@ import io.github.wxmyyds.discordautotranslate.core.TranslationCache;
 import io.github.wxmyyds.discordautotranslate.core.TranslationScope;
 import io.github.wxmyyds.discordautotranslate.core.TranslationTaskId;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -445,6 +447,46 @@ public class TranslationScopeBridgeTest {
         assertEquals(StateStore.Status.TRANSLATED, entry.status);
         assertEquals("completed after display-only edit", entry.translatedText);
         assertEquals("completed after display-only edit", TranslationCache.get().get("hash"));
+    }
+
+    @Test
+    public void forumDetailAndCardShareTitleButNotCanonicalBodyOrStalePreview() throws Exception {
+        forbidRequests();
+        Field ctor = StructurableTextFactory.class.getDeclaredField("sPrimitiveCtor");
+        ctor.setAccessible(true);
+        Object previous = ctor.get(null);
+        try {
+            ctor.set(null, PrimitiveStructurableText.class.getDeclaredConstructor(String.class));
+            String version = ((Config.Snapshot) bridgeField("config").get(bridge)).version();
+            TranslationCache.get().put(Scheduler.contentHash("Post title", version), "标题");
+            TranslationCache.get().put(Scheduler.contentHash("Post preview", version), "预览");
+            TranslationCache.get().put(Scheduler.contentHash("Edited preview", version), "编辑后");
+            JSONObject detail = new JSONObject().put("thread", ROW).put("guild", OTHER_ROW)
+                    .put("list", false).put("action", "bind").put("texts", new JSONArray().put("Post title"));
+            JSONObject list = new JSONObject(detail.toString()).put("list", true);
+            list.getJSONArray("texts").put("Post preview");
+            assertEquals("标题", new JSONObject(ForumBinding.handle(detail)).getJSONArray("texts").getString(0));
+            assertEquals("预览", new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").getString(1));
+            ForumBinding.handle(detail);
+            list.put("action", "click");
+            assertEquals(list.getJSONArray("texts").toString(),
+                    new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").toString());
+            assertEquals("Post title", new JSONObject(ForumBinding.handle(detail.put("action", "read")))
+                    .getJSONArray("texts").getString(0));
+            assertEquals("预览", new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").getString(1));
+            JSONObject edited = new JSONObject(list.toString()).put("action", "bind");
+            edited.getJSONArray("texts").put(1, "Edited preview");
+            assertEquals("编辑后", new JSONObject(ForumBinding.handle(edited)).getJSONArray("texts").getString(1));
+            assertNull(ForumBinding.handle(list)); // stale click after edit
+            JSONObject stale = new JSONObject(detail.toString()).put("list", true).put("action", "click");
+            assertNull(ForumBinding.handle(stale)); // same title but missing current preview
+            assertNull(store.peek(ROW));
+            bridge.updateConfig(snapshot(true, new TranslationScope(true, Collections.emptyList(),
+                    Collections.singletonList(rule(ROW, false)))));
+            assertNull(ForumBinding.handle(edited));
+        } finally {
+            ctor.set(null, previous);
+        }
     }
 
     /** A regression must fail locally in the fake engine, never contact an API. */
