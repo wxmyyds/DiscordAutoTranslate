@@ -9,6 +9,8 @@ import org.json.JSONObject;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 传统翻译协议（Google 网页端免 Key 接口 / Google Cloud Translation v2 API）。
@@ -23,7 +25,25 @@ public final class GoogleTranslate {
     public static final String WEB_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
+    /**
+     * 仅作用于 Google 传统翻译请求/响应层的内部标记编解码：
+     * Google 会把英文单词 {@code keep} 翻译成「保持」（如 {@code <keep8/>} → {@code <保持8/>}），
+     * 因此在发给 Google 前编码为无英文语义的 {@code <kN/>}，响应解码时还原为 {@code <keepN/>}。
+     */
+    private static final Pattern KEEP_MARKER = Pattern.compile("<keep([1-9][0-9]*)/>");
+    private static final Pattern GOOGLE_KEEP_MARKER = Pattern.compile("<k([1-9][0-9]*)/>");
+
     private GoogleTranslate() {}
+
+    static String encodeMarkers(String text) {
+        return KEEP_MARKER.matcher(text).replaceAll("<k$1/>");
+    }
+
+    static String decodeMarkers(String text) {
+        Matcher matcher = GOOGLE_KEEP_MARKER.matcher(text);
+        if (!matcher.find()) return text;
+        return matcher.replaceAll("<keep$1/>");
+    }
 
     /** 将设置页保存的目标语言值映射为 Google 翻译语言代码；不识别的语言直接拒绝。 */
     public static String targetLanguageCode(@Nullable String targetLang) throws TranslationException {
@@ -70,7 +90,7 @@ public final class GoogleTranslate {
             throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
         }
         String tl = targetLanguageCode(targetLang);
-        return "client=gtx&sl=auto&tl=" + encode(tl) + "&dt=t&q=" + encode(text);
+        return "client=gtx&sl=auto&tl=" + encode(tl) + "&dt=t&q=" + encode(encodeMarkers(text));
     }
 
     /** 构造 Google Cloud Translation v2 JSON 请求体（省略 source 即自动检测）。 */
@@ -81,7 +101,7 @@ public final class GoogleTranslate {
         String tl = targetLanguageCode(targetLang);
         try {
             JSONObject body = new JSONObject();
-            body.put("q", text);
+            body.put("q", encodeMarkers(text));
             body.put("target", tl);
             body.put("format", "text");
             return body.toString();
@@ -138,7 +158,7 @@ public final class GoogleTranslate {
             }
             out.append((String) piece);
         }
-        return out.toString();
+        return decodeMarkers(out.toString());
     }
 
     /** 解析 Google Cloud Translation v2 响应：{@code {"data":{"translations":[{"translatedText":"..."}]}}}。 */
@@ -173,7 +193,7 @@ public final class GoogleTranslate {
             if (i > 0) out.append('\n');
             out.append((String) text);
         }
-        return out.toString();
+        return decodeMarkers(out.toString());
     }
 
     private static String encode(String value) {

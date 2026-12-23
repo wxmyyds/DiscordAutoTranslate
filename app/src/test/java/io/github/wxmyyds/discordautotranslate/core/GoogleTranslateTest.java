@@ -37,6 +37,13 @@ public class GoogleTranslateTest {
         String form = GoogleTranslate.webFormBody("Hello & world\nLine 2", "简体中文");
         assertTrue(form.startsWith("client=gtx&sl=auto&tl=zh-CN&dt=t&q="));
         assertTrue(form.contains("Hello+%26+world%0ALine+2"));
+
+        String withKeep = GoogleTranslate.webFormBody("Check <keep1/> and <keep12/>", "简体中文");
+        assertTrue(withKeep.contains("%3Ck1%2F%3E"));
+        assertTrue(withKeep.contains("%3Ck12%2F%3E"));
+        assertFalse(withKeep.contains("keep1"));
+        assertEquals("检查 <keep1/> 和 <keep12/>",
+                GoogleTranslate.extractWebText("[[["检查 <k1/> 和 <k12/>","Check <k1/> and <k12/>"]]]"));
     }
 
     @Test
