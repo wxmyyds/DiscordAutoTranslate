@@ -321,6 +321,8 @@ final class Discord352017 extends DiscordVersion {
                 .put("EmphasisContentNode", "j7.g0")
                 .put("BlockQuoteContentNode", "j7.f")
                 .put("UnderlineContentNode", "j7.k5")
+                .put("NewLineContentNode", "j7.d4")
+                .put("LineBreakContentNode", "j7.z0")
                 .put("RecyclerViewViewHolder", "k3.k1")
                 .put("RecyclerViewLayoutParams", "k3.u0")
                 .put("RecyclerViewAdapter", "k3.m0")
