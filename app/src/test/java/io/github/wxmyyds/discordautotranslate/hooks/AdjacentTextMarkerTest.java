@@ -150,6 +150,17 @@ public class AdjacentTextMarkerTest {
         assertEquals("结尾", content(output.get(2)));
     }
 
+    @Test public void zeroItemListDoesNotPretendToSeparatePlainTextOccurrences() {
+        BulletListContentNode empty = new BulletListContentNode(null, false,
+                java.util.Collections.emptyList());
+        ContentTree tree = tree(text("First"), empty, text("Last"));
+        assertEquals("First<x1>Last</x1>", request(tree));
+        List<Object> output = ContentNodes.replaceChecked(tree, "第一<x1>最后</x1>");
+        assertSame(empty, output.get(1));
+        assertEquals("最后", content(output.get(2)));
+        missingSpan(tree, "第一最后");
+    }
+
     @Test public void nullContentTextCannotHideAnOtherwiseUnboundedPlainSlot() {
         TextContentNode empty = text(null);
         ContentTree tree = tree(text("First"), empty, text("Last"));

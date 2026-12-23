@@ -272,8 +272,10 @@ public final class ContentTree {
                         || hasLf(node.text, 0, node.text.length()))) {
                     plainTextTail = false;
                 }
-            } else {
-                // Anchors, explicit breaks and list metadata already supply an exact boundary.
+            } else if ((kind != EventKind.LIST_START && kind != EventKind.LIST_END)
+                    || !node.children.isEmpty()) {
+                // Anchors, explicit breaks and actual list items supply a boundary. A zero-item
+                // list emits no request text and must not hide an adjacent plain text occurrence.
                 plainTextTail = false;
             }
             output.add(new Event(kind, node, marked, containers, headingBreak, marker));
