@@ -807,10 +807,12 @@ public class JsonApiEngineTest {
     public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
         AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> userAgent = new AtomicReference<>();
         FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
             @Override public void setRequestProperty(String key, String value) {
                 super.setRequestProperty(key, value);
                 if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
+                if ("User-Agent".equalsIgnoreCase(key)) userAgent.set(value);
             }
         };
         Config.Snapshot cfg = Config.read(new MemoryPrefs()
@@ -825,6 +827,8 @@ public class JsonApiEngineTest {
         assertEquals("你好世界", result);
         assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
         assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
+        assertEquals(io.github.wxmyyds.discordautotranslate.core.GoogleTranslate.WEB_USER_AGENT,
+                userAgent.get());
         String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
         assertEquals("client=gtx&sl=auto&tl=zh-CN&dt=t&q=Hello+world", sent);
     }

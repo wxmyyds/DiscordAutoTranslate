@@ -115,6 +115,7 @@ public final class JsonApiEngine implements Scheduler.Engine {
         final Http.Response resp;
         if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
             String form = GoogleTranslate.webFormBody(text, cfg.targetLang);
+            headers.add("User-Agent", GoogleTranslate.WEB_USER_AGENT);
             request.checkCancelled();
             resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, form, headers, request,
                     GoogleTranslate.createWebDecoder());

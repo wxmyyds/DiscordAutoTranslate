@@ -42,8 +42,6 @@
     <string name="label_protocol">Translation service</string>
     <string name="group_model_translation">Model translation</string>
     <string name="group_traditional_translation">Traditional translation</string>
-    <string name="tag_model_translation">Model</string>
-    <string name="tag_traditional_translation">Traditional</string>
     <string name="service_google_web">Google Web Translate</string>
     <string name="service_google_api">Google Translate</string>
     <string name="hint_protocol">Enter the API base URL ending in /v1. The protocol endpoint is added automatically.</string>

@@ -19,6 +19,10 @@ import java.util.Locale;
  */
 public final class GoogleTranslate {
 
+    /** 浏览器 User-Agent：Google 网页端接口会对 Android 默认 Dalvik UA 返回 302 sorry 验证页。 */
+    public static final String WEB_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
     private GoogleTranslate() {}
 
     /** 将设置页保存的目标语言值映射为 Google 翻译语言代码；不识别的语言直接拒绝。 */

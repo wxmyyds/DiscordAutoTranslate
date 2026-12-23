@@ -42,8 +42,6 @@
     <string name="label_protocol">翻译服务</string>
     <string name="group_model_translation">模型翻译</string>
     <string name="group_traditional_translation">传统翻译</string>
-    <string name="tag_model_translation">模型</string>
-    <string name="tag_traditional_translation">传统</string>
     <string name="service_google_web">Google 网页翻译</string>
     <string name="service_google_api">Google 翻译</string>
     <string name="hint_protocol">API URL 填写到 /v1，系统会自动追加协议端点。</string>
