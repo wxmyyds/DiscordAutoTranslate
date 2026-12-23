@@ -137,10 +137,24 @@ public class LinkedTextMarkerTest {
         assertEquals("最后", content(rebuilt.getContent().get(3)));
     }
 
-    @Test public void emptyLinkDoesNotCreateMarkerOrDisambiguatePlainText() {
-        ContentTree tree = tree(text("First"), link(new Object()), text("Last"));
-        assertEquals("FirstLast", extract(tree));
-        reject(tree, "第一\n最后", ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS);
+    @Test public void emptyLinkHasNoTokenAndRightPlainTextGetsExactMarker() {
+        TextContentNode first = text("First");
+        TextContentNode last = text("Last");
+        LinkContentNode empty = link(new Object());
+        ContentTree tree = tree(first, empty, last);
+        assertEquals("First<x1>Last</x1>", extract(tree));
+        assertEquals(2, tree.segmentCount);
+        assertEquals(2, tree.events.size());
+        assertFalse(tree.events.get(0).styled);
+        assertTrue(tree.events.get(1).styled);
+        List<Object> out = ContentNodes.replaceChecked(tree, "第一<x1>最后</x1>");
+        assertEquals("第一", content(out.get(0)));
+        assertSame(empty, out.get(1));
+        assertEquals("最后", content(out.get(2)));
+        assertEquals("第一<x1>最后</x1>", extract(ContentTree.compile(out)));
+        assertEquals("First", first.getContent());
+        assertEquals("Last", last.getContent());
+        reject(tree, "第一\n最后", ContentNodes.RejectionReason.STYLE_OPEN);
     }
 
     @Test public void labelMarkerDamageRemainsWholeTreeRejection() {

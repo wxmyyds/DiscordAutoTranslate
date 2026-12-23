@@ -79,7 +79,7 @@ public final class ContentTree {
     public static final class Event {
         public final EventKind kind;
         public final Node node;
-        /** Text needs an exact format/link span marker, not necessarily a native font style. */
+        /** Text needs an exact span (format/link or native same-line split), not a font style. */
         public final boolean styled;
         /** Captured semantic container occurrences, root to leaf; no rereading host members. */
         public final List<Node> containers;
@@ -203,6 +203,8 @@ public final class ContentTree {
         boolean hasContent;
         boolean separated;
         int retainedSequence;
+        /** Last emitted alignment token is plain text with no following captured LF. */
+        boolean plainTextTail;
 
         void emit(Node node, boolean styled, List<Node> containers) {
             if (node.kind == Kind.SEQUENCE) {
@@ -255,7 +257,26 @@ public final class ContentTree {
                     ? "<keep" + (++retainedSequence) + "/>" : null;
             if (kind == EventKind.NODE && RetainedNodeMarkers.hasReservedPrefix(node.text))
                 throw new IllegalStateException("Reserved retained-node marker in source");
-            output.add(new Event(kind, node, styled, containers, headingBreak, marker));
+            // Native parsing may split one unformatted sentence into adjacent text occurrences
+            // (notably literal mention syntax in lists). Give the right occurrence an existing
+            // exact span rather than guessing a response split or inventing a source newline.
+            boolean marked = styled;
+            if (kind == EventKind.NODE && node.kind == Kind.TEXT) {
+                if (node.text != null && node.segmentCount > 0) {
+                    marked |= plainTextTail && !headingBreak && node.translatable.get(0)
+                            && !hasLf(node.text, 0, node.leadingEnd);
+                    plainTextTail = !marked
+                            && node.translatable.get(node.translatable.size() - 1)
+                            && !hasLf(node.text, node.trailingStart, node.text.length());
+                } else if (node.text != null && (!BlankLines.isBlank(node.text)
+                        || hasLf(node.text, 0, node.text.length()))) {
+                    plainTextTail = false;
+                }
+            } else {
+                // Anchors, explicit breaks and list metadata already supply an exact boundary.
+                plainTextTail = false;
+            }
+            output.add(new Event(kind, node, marked, containers, headingBreak, marker));
         }
 
         private static boolean hasLf(String text, int start, int end) {

@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 import static io.github.wxmyyds.discordautotranslate.hooks.ContentNodes.RejectionReason.*;
 
 import io.github.wxmyyds.discordautotranslate.core.ContentTree;
+import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.TextContentNode;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.LinkContentNode;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.StrongContentNode;
@@ -89,12 +90,30 @@ public class ContentRejectionTest {
         assertEquals("First", ((TextContentNode) source.get(0)).getContent());
     }
 
-    @Test public void ambiguousSourceBoundaryIsNotClaimedAsAModelCountError() {
-        // Paragraphs do not normalize heading block LFs, so this remains a true same-line boundary.
-        List<?> source = Arrays.asList(new ContentNodesTest.ParagraphContentNode(
-                Arrays.asList(new TextContentNode("Title"))), new TextContentNode(" "),
-                new TextContentNode("5M+ FREE TOKENS"));
-        rejected(source, "标题 500万以上免费令牌", SOURCE_BOUNDARY_AMBIGUOUS);
+    @Test public void sameLineAcrossParagraphUsesExactMarkerAndRejectsItsOmission() {
+        // Paragraph identity is not proof of LF; the right occurrence needs an exact span.
+        ContentNodesTest.ParagraphContentNode paragraph = new ContentNodesTest.ParagraphContentNode(
+                Arrays.asList(new TextContentNode("Title")));
+        TextContentNode space = new TextContentNode(" ");
+        TextContentNode body = new TextContentNode("5M+ FREE TOKENS");
+        List<?> source = Arrays.asList(paragraph, space, body);
+        ContentTree tree = ContentTree.compile(source);
+        assertNotNull(tree);
+        assertEquals("Title <x1>5M+ FREE TOKENS</x1>", TextExtractor.extractTree(tree).text);
+        assertFalse(tree.events.get(2).headingBreakBefore);
+        assertTrue(tree.events.get(2).styled);
+        List<Object> output = ContentNodes.replaceChecked(tree, "标题 <x1>500万以上免费令牌</x1>");
+        ContentNodesTest.ParagraphContentNode rebuilt =
+                (ContentNodesTest.ParagraphContentNode) output.get(0);
+        assertEquals("标题", ((TextContentNode) rebuilt.getContent().get(0)).getContent());
+        assertSame(space, output.get(1));
+        assertEquals("500万以上免费令牌", ((TextContentNode) output.get(2)).getContent());
+        assertEquals("标题 <x1>500万以上免费令牌</x1>",
+                TextExtractor.extractTree(ContentTree.compile(output)).text);
+        assertEquals("Title", ((TextContentNode) paragraph.getContent().get(0)).getContent());
+        assertEquals("5M+ FREE TOKENS", body.getContent());
+        ContentNodes.Rejection missing = rejected(source, "标题 500万以上免费令牌", STYLE_OPEN);
+        assertEquals("", missing.structure);
     }
 
     @Test public void explicitLineCountMismatchReportsExpectedAndActual() {
