@@ -96,7 +96,7 @@ public final class ApiTester {
             this.testKind = testKind;
             this.text = testKind == TestKind.CONNECTION ? DEFAULT_TEST_TEXT : text;
             this.protocol = diagnosticProtocol(cfg.protocol);
-            this.streaming = cfg.streaming;
+            this.streaming = Config.isModelProtocol(cfg.protocol) && cfg.streaming;
         }
 
         @Override
@@ -152,7 +152,8 @@ public final class ApiTester {
     public static Result selfCheck(Config.Snapshot cfg) {
         long start = System.nanoTime();
         ProjectLog.info("api.test.start test=CONFIGURATION protocol="
-                + diagnosticProtocol(cfg.protocol) + " streaming=" + cfg.streaming);
+                + diagnosticProtocol(cfg.protocol) + " streaming="
+                + (Config.isModelProtocol(cfg.protocol) && cfg.streaming));
         Result result;
         try {
             JsonApiEngine.validateConfig(cfg);
@@ -169,10 +170,7 @@ public final class ApiTester {
     }
 
     private static String diagnosticProtocol(String protocol) {
-        if (Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
-                || Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)
-                || Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)) return protocol;
-        return "INVALID";
+        return Config.isValidProtocol(protocol) ? protocol : "INVALID";
     }
 
     private static void logResult(Result result) {

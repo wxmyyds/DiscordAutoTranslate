@@ -39,8 +39,16 @@
     <string name="hint_switch_loading">Reading saved settings.</string>
     <string name="hint_switch_invalid">Saved settings are invalid. Reset them first.</string>
     <string name="hint_switch_draft">Switches show the current draft. Save, sync, and restart Discord to apply changes there.</string>
-    <string name="label_protocol">Provider protocol</string>
+    <string name="label_protocol">Translation service</string>
+    <string name="group_model_translation">Model translation</string>
+    <string name="group_traditional_translation">Traditional translation</string>
+    <string name="tag_model_translation">Model</string>
+    <string name="tag_traditional_translation">Traditional</string>
+    <string name="service_google_web">Google Web Translate</string>
+    <string name="service_google_api">Google Translate</string>
     <string name="hint_protocol">Enter the API base URL ending in /v1. The protocol endpoint is added automatically.</string>
+    <string name="hint_google_web">Uses the built-in Google Translate web endpoint. No API key required.</string>
+    <string name="hint_google_api">Uses the built-in Google Cloud Translation API. Enter your API key below.</string>
     <string name="label_streaming">Streaming requests</string>
     <string name="label_api_url">API URL</string>
     <string name="hint_api_url">https://api.openai.com/v1</string>

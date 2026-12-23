@@ -1,0 +1,217 @@
+package io.github.wxmyyds.discordautotranslate.core;
+
+import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.util.Locale;
+
+/**
+ * 传统翻译协议（Google 网页端免 Key 接口 / Google Cloud Translation v2 API）。
+ *
+ * <p>端点均固定内置，不接受用户自定义 URL；支持自动语言检测（{@code sl=auto} 或省略
+ * {@code source}）与多语言目标代码映射。保留节点定位标记与格式标签不走 LLM 提示词，
+ * 译文在返回后仍通过 {@link Segments#plainTextViolation} 统一校验。</p>
+ */
+public final class GoogleTranslate {
+
+    private GoogleTranslate() {}
+
+    /** 将设置页保存的目标语言值映射为 Google 翻译语言代码；不识别的语言直接拒绝。 */
+    public static String targetLanguageCode(@Nullable String targetLang) throws TranslationException {
+        if (targetLang == null || targetLang.trim().isEmpty()) {
+            throw new TranslationException(TranslationException.Kind.CONFIG, "目标语言未配置");
+        }
+        String value = targetLang.trim();
+        switch (value) {
+            case "简体中文": return "zh-CN";
+            case "繁體中文": return "zh-TW";
+            case "English": return "en";
+            case "日本語": return "ja";
+            case "한국어": return "ko";
+            case "Русский": return "ru";
+            case "Українська": return "uk";
+            case "Español": return "es";
+            case "Français": return "fr";
+            case "Deutsch": return "de";
+            case "Português": return "pt";
+            case "Italiano": return "it";
+            case "العربية": return "ar";
+            case "فارسی": return "fa";
+            case "हिन्दी": return "hi";
+            case "বাংলা": return "bn";
+            case "ไทย": return "th";
+            case "עברית": return "iw";
+            case "Ελληνικά": return "el";
+            case "Tiếng Việt": return "vi";
+            case "Türkçe": return "tr";
+            case "Bahasa Indonesia": return "id";
+            default:
+                String lower = value.toLowerCase(Locale.ROOT);
+                if (lower.matches("[a-z]{2,3}(-[a-z0-9]{2,4})?")) {
+                    return value;
+                }
+                throw new TranslationException(TranslationException.Kind.CONFIG,
+                        "Google 翻译不支持目标语言：" + value);
+        }
+    }
+
+    /** 构造 Google 网页端 {@code translate_a/single} 表单请求体（自动检测源语言）。 */
+    public static String webFormBody(String text, String targetLang) throws TranslationException {
+        if (text == null || text.trim().isEmpty()) {
+            throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+        }
+        String tl = targetLanguageCode(targetLang);
+        return "client=gtx&sl=auto&tl=" + encode(tl) + "&dt=t&q=" + encode(text);
+    }
+
+    /** 构造 Google Cloud Translation v2 JSON 请求体（省略 source 即自动检测）。 */
+    public static String apiJsonBody(String text, String targetLang) throws TranslationException {
+        if (text == null || text.trim().isEmpty()) {
+            throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+        }
+        String tl = targetLanguageCode(targetLang);
+        try {
+            JSONObject body = new JSONObject();
+            body.put("q", text);
+            body.put("target", tl);
+            body.put("format", "text");
+            return body.toString();
+        } catch (JSONException e) {
+            throw new TranslationException(TranslationException.Kind.CONFIG,
+                    "构造 Google API 请求体失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** Google Cloud Translation v2 端点（带 key 查询参数）。 */
+    public static String apiEndpoint(String apiKey) throws TranslationException {
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new TranslationException(TranslationException.Kind.CONFIG,
+                    "Google 翻译 API 密钥未配置");
+        }
+        return Config.GOOGLE_API_ENDPOINT + "?key=" + encode(apiKey.trim());
+    }
+
+    /** 创建 Google 网页端响应解码器（拼接外层数组第 0 项中的每段译文）。 */
+    public static Http.ResponseDecoder createWebDecoder() {
+        return new BufferDecoder(GoogleTranslate::extractWebText);
+    }
+
+    /** 创建 Google Cloud Translation v2 响应解码器。 */
+    public static Http.ResponseDecoder createApiDecoder() {
+        return new BufferDecoder(GoogleTranslate::extractApiText);
+    }
+
+    /** 解析 {@code translate_a/single} 返回的嵌套数组：{@code [[["译文","原文",...], ...], ...]}。 */
+    public static String extractWebText(String json) throws TranslationException {
+        Object parsed = JsonPath.parse(json);
+        if (!(parsed instanceof JSONArray)) {
+            throw parseError("Google 网页翻译响应不是 JSON 数组");
+        }
+        JSONArray root = (JSONArray) parsed;
+        Object first = root.opt(0);
+        if (!(first instanceof JSONArray)) {
+            throw parseError("Google 网页翻译响应缺少译文数组");
+        }
+        JSONArray sentences = (JSONArray) first;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < sentences.length(); i++) {
+            Object item = sentences.opt(i);
+            if (!(item instanceof JSONArray)) {
+                throw parseError("Google 网页翻译片段结构无效");
+            }
+            JSONArray pair = (JSONArray) item;
+            Object piece = pair.opt(0);
+            if (piece == null || piece == JSONObject.NULL) {
+                continue;
+            }
+            if (!(piece instanceof String)) {
+                throw parseError("Google 网页翻译片段文本不是字符串");
+            }
+            out.append((String) piece);
+        }
+        return out.toString();
+    }
+
+    /** 解析 Google Cloud Translation v2 响应：{@code {"data":{"translations":[{"translatedText":"..."}]}}}。 */
+    public static String extractApiText(String json) throws TranslationException {
+        Object parsed = JsonPath.parse(json);
+        if (!(parsed instanceof JSONObject)) {
+            throw parseError("Google 翻译 API 响应不是 JSON 对象");
+        }
+        JSONObject root = (JSONObject) parsed;
+        Object rawData = root.opt("data");
+        if (!(rawData instanceof JSONObject)) {
+            throw parseError("Google 翻译 API 响应缺少 data 对象");
+        }
+        Object rawList = ((JSONObject) rawData).opt("translations");
+        if (!(rawList instanceof JSONArray)) {
+            throw parseError("Google 翻译 API 响应缺少 translations 数组");
+        }
+        JSONArray list = (JSONArray) rawList;
+        if (list.length() == 0) {
+            throw parseError("Google 翻译 API 返回空译文列表");
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < list.length(); i++) {
+            Object item = list.opt(i);
+            if (!(item instanceof JSONObject)) {
+                throw parseError("Google 翻译 API 译文项不是对象");
+            }
+            Object text = ((JSONObject) item).opt("translatedText");
+            if (!(text instanceof String)) {
+                throw parseError("Google 翻译 API 缺少 translatedText");
+            }
+            if (i > 0) out.append('\n');
+            out.append((String) text);
+        }
+        return out.toString();
+    }
+
+    private static String encode(String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static TranslationException parseError(String message) {
+        return new TranslationException(TranslationException.Kind.PARSE,
+                TranslationException.Reason.RESPONSE_INVALID, message);
+    }
+
+    @FunctionalInterface
+    private interface Extractor {
+        String extract(String body) throws TranslationException;
+    }
+
+    private static final class BufferDecoder implements Http.ResponseDecoder {
+        private final Extractor extractor;
+        private final StringBuilder body = new StringBuilder();
+
+        BufferDecoder(Extractor extractor) {
+            this.extractor = extractor;
+        }
+
+        @Override public String acceptType() { return "application/json"; }
+        @Override public boolean isComplete() { return false; }
+
+        @Override
+        public void accept(char value) throws TranslationException {
+            if (body.length() >= SseReader.MAX_RESPONSE_CHARS) {
+                throw parseError("Google 翻译响应超出大小限制");
+            }
+            body.append(value);
+        }
+
+        @Override
+        public String finish() throws TranslationException {
+            return extractor.extract(body.toString());
+        }
+    }
+}

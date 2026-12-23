@@ -3,6 +3,7 @@ package io.github.wxmyyds.discordautotranslate.translate;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.Protocols;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
@@ -111,19 +112,33 @@ public final class JsonApiEngine implements Scheduler.Engine {
     /** Sends exactly once and retains the decoded response status for post-request validation. */
     private Http.Response requestOnce(String text, Http.Request request, Http.Headers headers)
             throws Exception {
-        // 1) 单一输入按协议构造请求体；已保存提示词也追加原样保留结构标记的规则。
-        boolean sse = cfg.streaming;
-        String systemPrompt = Config.DEF_SYSTEM_PROMPT.equals(cfg.systemPrompt)
-                ? Config.defaultSystemPromptFor(cfg.targetLang) : cfg.systemPrompt;
-        String body = Protocols.requestBody(cfg.protocol, text, systemPrompt, cfg.model,
-                sse);
-        buildHeaders(headers);
+        final Http.Response resp;
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            String form = GoogleTranslate.webFormBody(text, cfg.targetLang);
+            request.checkCancelled();
+            resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, form, headers, request,
+                    GoogleTranslate.createWebDecoder());
+        } else if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
+            String body = GoogleTranslate.apiJsonBody(text, cfg.targetLang);
+            String url = GoogleTranslate.apiEndpoint(cfg.googleApiKey);
+            request.checkCancelled();
+            resp = http.postJson(url, body, headers, request,
+                    GoogleTranslate.createApiDecoder());
+        } else {
+            // 1) 单一输入按协议构造请求体；已保存提示词也追加原样保留结构标记的规则。
+            boolean sse = cfg.streaming;
+            String systemPrompt = Config.DEF_SYSTEM_PROMPT.equals(cfg.systemPrompt)
+                    ? Config.defaultSystemPromptFor(cfg.targetLang) : cfg.systemPrompt;
+            String body = Protocols.requestBody(cfg.protocol, text, systemPrompt, cfg.model,
+                    sse);
+            buildHeaders(headers);
 
-        // Decoder selection is fixed for this request; no reparsing or mode detection.
-        request.checkCancelled();
-        String url = Protocols.endpoint(cfg.protocol, cfg.apiUrl);
-        Http.Response resp = http.postJson(url, body, headers, request,
-                Protocols.createDecoder(cfg.protocol, sse));
+            // Decoder selection is fixed for this request; no reparsing or mode detection.
+            request.checkCancelled();
+            String url = Protocols.endpoint(cfg.protocol, cfg.apiUrl);
+            resp = http.postJson(url, body, headers, request,
+                    Protocols.createDecoder(cfg.protocol, sse));
+        }
 
         // 3) 状态码归类
         if (!resp.isSuccess()) {
@@ -164,6 +179,15 @@ public final class JsonApiEngine implements Scheduler.Engine {
     public static Http.Headers validateConfig(Config.Snapshot cfg) throws TranslationException {
         if (cfg.configError != null) {
             throw new TranslationException(TranslationException.Kind.CONFIG, cfg.configError);
+        }
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            GoogleTranslate.targetLanguageCode(cfg.targetLang);
+            return new Http.Headers();
+        }
+        if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
+            GoogleTranslate.targetLanguageCode(cfg.targetLang);
+            GoogleTranslate.apiEndpoint(cfg.googleApiKey);
+            return new Http.Headers();
         }
         if (cfg.apiUrl == null || cfg.apiUrl.trim().isEmpty()) {
             throw new TranslationException(TranslationException.Kind.CONFIG, "API URL 未配置");

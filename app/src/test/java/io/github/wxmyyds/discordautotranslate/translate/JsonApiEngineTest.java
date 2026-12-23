@@ -803,6 +803,64 @@ public class JsonApiEngineTest {
         }
     }
 
+    @Test
+    public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        FakeConnection connection = new FakeConnection("[[["你好世界","Hello world"]],null,"en"]") {
+            @Override public void setRequestProperty(String key, String value) {
+                super.setRequestProperty(key, value);
+                if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
+            }
+        };
+        Config.Snapshot cfg = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB)
+                .put(Config.KEY_TARGET_LANG, "简体中文"));
+        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
+            requestedUrl.set(url);
+            return connection;
+        }));
+
+        String result = engine.translate("Hello world");
+        assertEquals("你好世界", result);
+        assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
+        assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
+        String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
+        assertEquals("client=gtx&sl=auto&tl=zh-CN&dt=t&q=Hello+world", sent);
+    }
+
+    @Test
+    public void googleApiUsesBuiltInEndpointWithKeyAndRejectsMissingKey() throws Exception {
+        Config.Snapshot missingKey = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API));
+        try {
+            JsonApiEngine.validateConfig(missingKey);
+            fail("Expected CONFIG error when Google API key is missing");
+        } catch (TranslationException expected) {
+            assertEquals(TranslationException.Kind.CONFIG, expected.kind());
+        }
+
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
+        FakeConnection connection = new FakeConnection(
+                "{"data":{"translations":[{"translatedText":"こんにちは"}]}}");
+        Config.Snapshot cfg = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)
+                .put(Config.KEY_GOOGLE_API_KEY, "key-123")
+                .put(Config.KEY_TARGET_LANG, "日本語"));
+        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
+            requestedUrl.set(url);
+            return connection;
+        }));
+
+        String result = engine.translate("Hello");
+        assertEquals("こんにちは", result);
+        assertEquals(Config.GOOGLE_API_ENDPOINT + "?key=key-123", requestedUrl.get().toString());
+        JSONObject sent = new JSONObject(new String(connection.output.toByteArray(), StandardCharsets.UTF_8));
+        assertEquals("Hello", sent.getString("q"));
+        assertEquals("ja", sent.getString("target"));
+        assertEquals("text", sent.getString("format"));
+    }
+
     private static void assertCancelled(Throwable failure, int status) {
         assertTrue(String.valueOf(failure), failure instanceof TranslationException);
         assertEquals(TranslationException.Kind.CANCELLED, ((TranslationException) failure).kind());

@@ -169,6 +169,18 @@ public final class Http {
 
     public Response postJson(String url, String jsonBody, Headers headers, Request request,
                              ResponseDecoder decoder) throws TranslationException {
+        return send("POST", url, "application/json; charset=utf-8", jsonBody, headers, request, decoder);
+    }
+
+    public Response postForm(String url, String formBody, Headers headers, Request request,
+                             ResponseDecoder decoder) throws TranslationException {
+        return send("POST", url, "application/x-www-form-urlencoded; charset=utf-8", formBody,
+                headers, request, decoder);
+    }
+
+    private Response send(String method, String url, @Nullable String contentType,
+                          @Nullable String bodyText, Headers headers, Request request,
+                          ResponseDecoder decoder) throws TranslationException {
         HttpURLConnection conn = null;
         int status = 0;
         try {
@@ -176,27 +188,31 @@ public final class Http {
             conn = connections.open(new URL(url));
             request.attach(conn);
             request.checkCancelled();
-            conn.setRequestMethod("POST");
+            conn.setRequestMethod(method);
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
-            conn.setDoOutput(true);
             conn.setUseCaches(false);
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (contentType != null) {
+                conn.setRequestProperty("Content-Type", contentType);
+            }
             conn.setRequestProperty("Accept", decoder.acceptType());
             if (headers != null) {
                 for (String[] pair : headers.pairs) {
                     conn.setRequestProperty(pair[0], pair[1]);
                 }
             }
-            byte[] payload = jsonBody.getBytes(StandardCharsets.UTF_8);
-            conn.setFixedLengthStreamingMode(payload.length);
-            request.checkCancelled();
-            try (OutputStream out = conn.getOutputStream()) {
+            if (bodyText != null) {
+                conn.setDoOutput(true);
+                byte[] payload = bodyText.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(payload.length);
                 request.checkCancelled();
-                out.write(payload);
-                request.checkCancelled();
-                out.flush();
+                try (OutputStream out = conn.getOutputStream()) {
+                    request.checkCancelled();
+                    out.write(payload);
+                    request.checkCancelled();
+                    out.flush();
+                }
             }
             request.checkCancelled();
             status = conn.getResponseCode();

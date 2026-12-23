@@ -12,12 +12,17 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.Switch;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -73,9 +78,17 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             "孟加拉语", "泰语", "希伯来语", "希腊语", "越南语", "土耳其语", "印尼语"
     };
 
-    /** 下拉框显示顺序：0=OpenAI-Responses，1=OpenAI-Compatible，2=Anthropic-Messages。 */
-    private static final String[] PROTOCOL_ENTRIES =
-            {"OpenAI-Responses", "OpenAI-Compatible", "Anthropic-Messages"};
+    private static final class ServiceOption {
+        final String protocol;
+        final String label;
+        final boolean traditional;
+
+        ServiceOption(String protocol, String label, boolean traditional) {
+            this.protocol = protocol;
+            this.label = label;
+            this.traditional = traditional;
+        }
+    }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService testExecutor = Executors.newSingleThreadExecutor();
@@ -105,7 +118,21 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
     private volatile boolean destroyed;
     private boolean configurationLoaded;
 
-    private Spinner protocolSpinner;
+    private final List<ServiceOption> serviceOptions = new ArrayList<>();
+    private final List<View> serviceRows = new ArrayList<>();
+    private final List<RadioButton> serviceRadios = new ArrayList<>();
+    @Nullable
+    private String selectedProtocol = Config.DEF_PROTOCOL;
+    private String modelApiKeyDraft = "";
+    private String googleApiKeyDraft = "";
+    private TextView serviceHintView;
+    private View serviceListContainer;
+    private View streamingSection;
+    private View urlSection;
+    private View keySection;
+    private View modelSection;
+    private View headersSection;
+    private View systemPromptSection;
     private Spinner targetLanguageSpinner;
     private ArrayAdapter<String> targetLanguageAdapter;
     private final List<String> targetLanguageValues = new ArrayList<>();
@@ -222,8 +249,11 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         draft.putBoolean("enabled", enabledInput.isChecked());
         draft.putString("scope", scopeDraft.toJson());
         draft.putBoolean("logging", loggingInput.isChecked());
+        stashCurrentKeyDraft();
         draft.putBoolean("streaming", streamingInput.isChecked());
-        draft.putInt("protocol", protocolSpinner.getSelectedItemPosition());
+        draft.putString("protocol", selectedProtocol);
+        draft.putString("model_api_key", modelApiKeyDraft);
+        draft.putString("google_api_key", googleApiKeyDraft);
         draft.putString("language", selectedTargetLanguage());
         draft.putString("baseline_protocol", baselineProtocol);
         draft.putString("baseline_language", baselineTargetLanguage);
@@ -242,11 +272,13 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             for (int i = 0; i < fields.length; i++) {
                 fields[i].setText(draft.getString("field_" + i));
             }
+            modelApiKeyDraft = draft.getString("model_api_key", "");
+            googleApiKeyDraft = draft.getString("google_api_key", "");
             enabledInput.setChecked(draft.getBoolean("enabled"));
             scopeDraft = TranslationScope.parse(draft.getString("scope"));
             updateScopeSummary();
             loggingInput.setChecked(draft.getBoolean("logging", Config.DEF_LOGGING_ENABLED));
-            protocolSpinner.setSelection(draft.getInt("protocol"));
+            selectedProtocol = draft.getString("protocol", Config.DEF_PROTOCOL);
             streamingInput.setChecked(draft.getBoolean("streaming"));
             String language = draft.getString("language");
             ensureTargetLanguageAvailable(language);
@@ -255,7 +287,7 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             baselineTargetLanguage = draft.getString("baseline_language");
             hasUnsavedChanges = draft.getBoolean("dirty");
             formGeneration++;
-            updateStreamingAvailability();
+            applyServiceSelectionUi();
         } finally {
             loadingUi = false;
         }
@@ -412,52 +444,72 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         loggingPrivacy.setText(R.string.hint_logging_privacy);
         root.addView(loggingPrivacy, matchWrap());
 
-        // 供应商协议：请求体与译文解析按所选协议内置实现，
-        // 不再让用户手写 JSON 请求模板与译文提取路径。
+        // 翻译服务列表：分为「模型翻译」与「传统翻译」两组，每项显示类型标签。
         TextView protocolLabel = new TextView(this);
         protocolLabel.setText(R.string.label_protocol);
         protocolLabel.setPadding(0, dp(8), 0, 0);
         root.addView(protocolLabel, matchWrap());
-        protocolSpinner = new Spinner(this);
-        ArrayAdapter<String> protocolAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, PROTOCOL_ENTRIES);
-        protocolAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        protocolSpinner.setAdapter(protocolAdapter);
-        protocolSpinner.setSelection(positionOf(Config.DEF_PROTOCOL));
-        root.addView(protocolSpinner, matchWrap());
-        protocolSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                updateStreamingAvailability();
-                markSpinnerDirty();
-            }
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-                updateStreamingAvailability();
-                markSpinnerDirty();
-            }
-        });
-        TextView protocolHint = new TextView(this);
-        protocolHint.setTextSize(12f);
-        protocolHint.setText(R.string.hint_protocol);
-        root.addView(protocolHint, matchWrap());
+        LinearLayout serviceContainer = new LinearLayout(this);
+        serviceContainer.setOrientation(LinearLayout.VERTICAL);
+        serviceListContainer = serviceContainer;
+        serviceOptions.clear();
+        serviceRows.clear();
+        serviceRadios.clear();
+        addServiceGroupHeader(serviceContainer, R.string.group_model_translation);
+        addServiceOption(serviceContainer, new ServiceOption(
+                Config.PROTOCOL_OPENAI_RESPONSES, "OpenAI-Responses", false));
+        addServiceOption(serviceContainer, new ServiceOption(
+                Config.PROTOCOL_OPENAI_COMPATIBLE, "OpenAI-Compatible", false));
+        addServiceOption(serviceContainer, new ServiceOption(
+                Config.PROTOCOL_ANTHROPIC_MESSAGES, "Anthropic-Messages", false));
+        addServiceGroupHeader(serviceContainer, R.string.group_traditional_translation);
+        addServiceOption(serviceContainer, new ServiceOption(
+                Config.PROTOCOL_GOOGLE_WEB, getString(R.string.service_google_web), true));
+        addServiceOption(serviceContainer, new ServiceOption(
+                Config.PROTOCOL_GOOGLE_API, getString(R.string.service_google_api), true));
+        root.addView(serviceContainer, matchWrap());
 
+        serviceHintView = new TextView(this);
+        serviceHintView.setTextSize(12f);
+        serviceHintView.setText(R.string.hint_protocol);
+        root.addView(serviceHintView, matchWrap());
+
+        LinearLayout streamingBox = new LinearLayout(this);
+        streamingBox.setOrientation(LinearLayout.VERTICAL);
+        streamingSection = streamingBox;
         streamingInput = new Switch(this);
-        streamingHint = addToggle(root, streamingInput, SettingsToggleText.Setting.STREAMING);
+        streamingHint = addToggle(streamingBox, streamingInput, SettingsToggleText.Setting.STREAMING);
+        root.addView(streamingBox, matchWrap());
+
         TextView toggleDraftHint = new TextView(this);
         toggleDraftHint.setTextSize(12f);
         toggleDraftHint.setText(R.string.hint_switch_draft);
         root.addView(toggleDraftHint, matchWrap());
 
         // 注意：TYPE_TEXT_VARIATION_* 必须与 TYPE_CLASS_TEXT 组合使用。
-        urlInput = addField(root, getString(R.string.label_api_url),
+        LinearLayout urlBox = new LinearLayout(this);
+        urlBox.setOrientation(LinearLayout.VERTICAL);
+        urlSection = urlBox;
+        urlInput = addField(urlBox, getString(R.string.label_api_url),
                 getString(R.string.hint_api_url),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        keyInput = addField(root, getString(R.string.label_api_key), "",
+        root.addView(urlBox, matchWrap());
+
+        LinearLayout keyBox = new LinearLayout(this);
+        keyBox.setOrientation(LinearLayout.VERTICAL);
+        keySection = keyBox;
+        keyInput = addField(keyBox, getString(R.string.label_api_key), "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        modelInput = addField(root, getString(R.string.label_model), Config.DEF_MODEL,
+        root.addView(keyBox, matchWrap());
+
+        LinearLayout modelBox = new LinearLayout(this);
+        modelBox.setOrientation(LinearLayout.VERTICAL);
+        modelSection = modelBox;
+        modelInput = addField(modelBox, getString(R.string.label_model), Config.DEF_MODEL,
                 InputType.TYPE_CLASS_TEXT);
+        root.addView(modelBox, matchWrap());
+
         TextView targetLanguageLabel = new TextView(this);
         targetLanguageLabel.setText(R.string.label_target_language);
         targetLanguageLabel.setPadding(0, dp(8), 0, 0);
@@ -484,11 +536,21 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             }
         });
         root.addView(targetLanguageSpinner, matchWrap());
-        headersInput = addField(root, getString(R.string.label_headers), "",
+
+        LinearLayout headersBox = new LinearLayout(this);
+        headersBox.setOrientation(LinearLayout.VERTICAL);
+        headersSection = headersBox;
+        headersInput = addField(headersBox, getString(R.string.label_headers), "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        systemPromptInput = addField(root, getString(R.string.label_system_prompt),
+        root.addView(headersBox, matchWrap());
+
+        LinearLayout promptBox = new LinearLayout(this);
+        promptBox.setOrientation(LinearLayout.VERTICAL);
+        systemPromptSection = promptBox;
+        systemPromptInput = addField(promptBox, getString(R.string.label_system_prompt),
                 getString(R.string.hint_system_prompt),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        root.addView(promptBox, matchWrap());
         timeoutInput = addField(root, getString(R.string.label_timeout),
                 String.valueOf(Config.DEF_TIMEOUT_MS), InputType.TYPE_CLASS_NUMBER);
         concurrencyInput = addField(root, getString(R.string.label_concurrency),
@@ -579,10 +641,131 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         return hint;
     }
 
+    private void addServiceGroupHeader(LinearLayout parent, int titleRes) {
+        TextView header = new TextView(this);
+        header.setText(titleRes);
+        header.setTextSize(13f);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setPadding(0, dp(8), 0, dp(4));
+        parent.addView(header, matchWrap());
+    }
+
+    private void addServiceOption(LinearLayout parent, ServiceOption option) {
+        int index = serviceOptions.size();
+        serviceOptions.add(option);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        RadioButton radio = new RadioButton(this);
+        radio.setClickable(false);
+        radio.setFocusable(false);
+        row.addView(radio, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView name = new TextView(this);
+        name.setText(option.label);
+        name.setTextSize(15f);
+        name.setPadding(dp(6), 0, dp(8), 0);
+        row.addView(name, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tag = new TextView(this);
+        tag.setText(option.traditional ? R.string.tag_traditional_translation
+                : R.string.tag_model_translation);
+        tag.setTextSize(11f);
+        tag.setPadding(dp(8), dp(2), dp(8), dp(2));
+        tag.setTextColor(option.traditional ? Color.parseColor("#0B6E4F") : Color.parseColor("#3B5BDB"));
+        GradientDrawable badge = new GradientDrawable();
+        badge.setCornerRadius(dp(10));
+        badge.setColor(option.traditional ? Color.parseColor("#E6F4EA") : Color.parseColor("#EDF2FF"));
+        tag.setBackground(badge);
+        row.addView(tag, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        row.setOnClickListener(v -> selectService(index));
+        parent.addView(row, matchWrap());
+        serviceRows.add(row);
+        serviceRadios.add(radio);
+    }
+
+    private void selectService(int index) {
+        if (!configurationLoaded || persistedConfigInvalid || index < 0 || index >= serviceOptions.size()) {
+            return;
+        }
+        String next = serviceOptions.get(index).protocol;
+        if (sameValue(next, selectedProtocol)) {
+            return;
+        }
+        stashCurrentKeyDraft();
+        selectedProtocol = next;
+        boolean wasLoading = loadingUi;
+        loadingUi = true;
+        try {
+            applyServiceSelectionUi();
+        } finally {
+            loadingUi = wasLoading;
+        }
+        markSpinnerDirty();
+    }
+
+    private void stashCurrentKeyDraft() {
+        if (keyInput == null) {
+            return;
+        }
+        String value = keyInput.getText().toString();
+        if (Config.PROTOCOL_GOOGLE_API.equals(selectedProtocol)) {
+            googleApiKeyDraft = value;
+        } else if (Config.isModelProtocol(selectedProtocol)) {
+            modelApiKeyDraft = value;
+        }
+    }
+
+    private void applyServiceSelectionUi() {
+        for (int i = 0; i < serviceOptions.size(); i++) {
+            boolean checked = sameValue(serviceOptions.get(i).protocol, selectedProtocol);
+            serviceRadios.get(i).setChecked(checked);
+        }
+        boolean model = Config.isModelProtocol(selectedProtocol);
+        boolean googleWeb = Config.PROTOCOL_GOOGLE_WEB.equals(selectedProtocol);
+        boolean googleApi = Config.PROTOCOL_GOOGLE_API.equals(selectedProtocol);
+
+        if (serviceHintView != null) {
+            if (googleWeb) {
+                serviceHintView.setText(R.string.hint_google_web);
+            } else if (googleApi) {
+                serviceHintView.setText(R.string.hint_google_api);
+            } else {
+                serviceHintView.setText(R.string.hint_protocol);
+            }
+        }
+        setSectionVisible(streamingSection, model);
+        setSectionVisible(urlSection, model);
+        setSectionVisible(keySection, model || googleApi);
+        setSectionVisible(modelSection, model);
+        setSectionVisible(headersSection, model);
+        setSectionVisible(systemPromptSection, model);
+
+        if (keyInput != null) {
+            String targetKey = googleApi ? googleApiKeyDraft : model ? modelApiKeyDraft : "";
+            if (!targetKey.equals(keyInput.getText().toString())) {
+                keyInput.setText(targetKey);
+            }
+        }
+        updateStreamingAvailability();
+    }
+
+    private static void setSectionVisible(@Nullable View view, boolean visible) {
+        if (view != null) {
+            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void updateToggleText(Switch input, TextView hint, SettingsToggleText.Setting setting) {
         SettingsToggleText copy = SettingsToggleText.select(setting, input.isChecked(),
-                configurationLoaded, persistedConfigInvalid, protocolSpinner == null ? null
-                        : protocolAt(protocolSpinner.getSelectedItemPosition()));
+                configurationLoaded, persistedConfigInvalid, selectedProtocol);
         input.setText(getString(R.string.switch_title_state, getString(setting.title), getString(copy.state)));
         hint.setText(copy.description);
     }
@@ -638,34 +821,7 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    /** 下拉框位置 → 协议存储值；无效位置返回 null 供配置校验拒绝。 */
-    @Nullable
-    private static String protocolAt(int position) {
-        if (position == 0) {
-            return Config.PROTOCOL_OPENAI_RESPONSES;
-        }
-        if (position == 1) {
-            return Config.PROTOCOL_OPENAI_COMPATIBLE;
-        }
-        if (position == 2) {
-            return Config.PROTOCOL_ANTHROPIC_MESSAGES;
-        }
-        return null;
-    }
 
-    /** 协议存储值 → 下拉框位置；未知值返回无选中位置。 */
-    private static int positionOf(String protocol) {
-        if (Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)) {
-            return 0;
-        }
-        if (Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)) {
-            return 1;
-        }
-        if (Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)) {
-            return 2;
-        }
-        return AdapterView.INVALID_POSITION;
-    }
 
     private void installDirtyTracking() {
         TextWatcher watcher = new TextWatcher() {
@@ -683,7 +839,23 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             }
         };
         urlInput.addTextChangedListener(watcher);
-        keyInput.addTextChangedListener(watcher);
+        keyInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (!loadingUi) {
+                    stashCurrentKeyDraft();
+                }
+                markDirty();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
         modelInput.addTextChangedListener(watcher);
         headersInput.addTextChangedListener(watcher);
         systemPromptInput.addTextChangedListener(watcher);
@@ -703,7 +875,7 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         if (loadingUi || !configurationLoaded || persistedConfigInvalid) {
             return;
         }
-        String protocol = protocolAt(protocolSpinner.getSelectedItemPosition());
+        String protocol = selectedProtocol;
         String targetLanguage = selectedTargetLanguage();
         if (!sameValue(protocol, baselineProtocol)
                 || !sameValue(targetLanguage, baselineTargetLanguage)) {
@@ -717,11 +889,9 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
     }
 
     private void updateStreamingAvailability() {
-        if (streamingInput != null && protocolSpinner != null) {
-            int position = protocolSpinner.getSelectedItemPosition();
-            boolean hasSelection = position >= 0 && position < 3;
-            streamingInput.setEnabled(configurationLoaded && !persistedConfigInvalid && hasSelection
-                    && Protocols.supportsStreaming(protocolAt(position)));
+        if (streamingInput != null) {
+            streamingInput.setEnabled(configurationLoaded && !persistedConfigInvalid
+                    && Protocols.supportsStreaming(selectedProtocol));
             updateToggleText(streamingInput, streamingHint, SettingsToggleText.Setting.STREAMING);
         }
     }
@@ -778,7 +948,10 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             scopeSummary.setText("");
             loggingInput.setChecked(false);
             streamingInput.setChecked(false);
-            protocolSpinner.setSelection(AdapterView.INVALID_POSITION);
+            selectedProtocol = null;
+            modelApiKeyDraft = "";
+            googleApiKeyDraft = "";
+            applyServiceSelectionUi();
             targetLanguageSpinner.setSelection(AdapterView.INVALID_POSITION);
             for (EditText field : configurationFields()) {
                 field.setText("");
@@ -850,12 +1023,13 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             scopeDraft = snapshot.translationScope;
             updateScopeSummary();
             loggingInput.setChecked(snapshot.loggingEnabled);
-            protocolSpinner.setSelection(positionOf(snapshot.protocol));
+            selectedProtocol = snapshot.protocol;
+            modelApiKeyDraft = Config.DEF_API_KEY.equals(snapshot.apiKey) ? "" : snapshot.apiKey;
+            googleApiKeyDraft = Config.DEF_API_KEY.equals(snapshot.googleApiKey) ? "" : snapshot.googleApiKey;
             streamingInput.setChecked(snapshot.streaming);
-            updateStreamingAvailability();
             setTextOrPlaceholder(urlInput, snapshot.apiUrl, Config.DEF_API_URL);
-            setTextOrPlaceholder(keyInput, snapshot.apiKey, Config.DEF_API_KEY);
             setTextOrPlaceholder(modelInput, snapshot.model, Config.DEF_MODEL);
+            applyServiceSelectionUi();
             ensureTargetLanguageAvailable(snapshot.targetLang);
             targetLanguageSpinner.setSelection(targetLanguagePosition(snapshot.targetLang));
             setTextOrPlaceholder(headersInput, snapshot.extraHeaders, Config.DEF_EXTRA_HEADERS);
@@ -1061,8 +1235,17 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         loggingInput.setEnabled(formAvailable);
         updateToggleText(enabledInput, enabledHint, SettingsToggleText.Setting.TRANSLATION);
         updateToggleText(loggingInput, loggingHint, SettingsToggleText.Setting.LOGGING);
-        protocolSpinner.setEnabled(formAvailable);
-        protocolSpinner.setVisibility(persistedConfigInvalid ? View.INVISIBLE : View.VISIBLE);
+        if (serviceListContainer != null) {
+            serviceListContainer.setVisibility(persistedConfigInvalid ? View.INVISIBLE : View.VISIBLE);
+        }
+        for (View row : serviceRows) {
+            row.setEnabled(formAvailable);
+            row.setClickable(formAvailable);
+            row.setAlpha(formAvailable ? 1f : 0.5f);
+        }
+        for (RadioButton radio : serviceRadios) {
+            radio.setEnabled(formAvailable);
+        }
         targetLanguageSpinner.setEnabled(formAvailable);
         targetLanguageSpinner.setVisibility(persistedConfigInvalid ? View.INVISIBLE : View.VISIBLE);
         for (EditText field : configurationFields()) {
@@ -1108,11 +1291,12 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         memoryPrefs.put(Config.KEY_ENABLED, enabledInput.isChecked());
         memoryPrefs.put(Config.KEY_TRANSLATION_SCOPE, scopeDraft.toJson());
         memoryPrefs.put(Config.KEY_LOGGING_ENABLED, loggingInput.isChecked());
-        memoryPrefs.put(Config.KEY_PROTOCOL,
-                protocolAt(protocolSpinner.getSelectedItemPosition()));
+        stashCurrentKeyDraft();
+        memoryPrefs.put(Config.KEY_PROTOCOL, selectedProtocol);
         memoryPrefs.put(Config.KEY_STREAMING, streamingInput.isChecked());
         memoryPrefs.put(Config.KEY_API_URL, textOrDefault(urlInput, Config.DEF_API_URL));
-        memoryPrefs.put(Config.KEY_API_KEY, keyInput.getText().toString().trim());
+        memoryPrefs.put(Config.KEY_API_KEY, modelApiKeyDraft.trim());
+        memoryPrefs.put(Config.KEY_GOOGLE_API_KEY, googleApiKeyDraft.trim());
         memoryPrefs.put(Config.KEY_MODEL, textOrDefault(modelInput, Config.DEF_MODEL));
         memoryPrefs.put(Config.KEY_TARGET_LANG, selectedTargetLanguage());
         memoryPrefs.put(Config.KEY_EXTRA_HEADERS, headersInput.getText().toString());

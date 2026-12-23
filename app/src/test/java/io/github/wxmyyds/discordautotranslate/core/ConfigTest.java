@@ -194,6 +194,10 @@ public class ConfigTest {
                 .put(Config.KEY_PROTOCOL, Config.PROTOCOL_OPENAI_COMPATIBLE)).protocol);
         assertEquals(Config.PROTOCOL_ANTHROPIC_MESSAGES, Config.read(new MemoryPrefs()
                 .put(Config.KEY_PROTOCOL, Config.PROTOCOL_ANTHROPIC_MESSAGES)).protocol);
+        assertEquals(Config.PROTOCOL_GOOGLE_WEB, Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB)).protocol);
+        assertEquals(Config.PROTOCOL_GOOGLE_API, Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)).protocol);
         assertTrue(Config.read(new MemoryPrefs().put(Config.KEY_PROTOCOL, "gemini"))
                 .configError != null);
         assertTrue(Config.read(new MemoryPrefs().put(Config.KEY_PROTOCOL, " "))
@@ -286,9 +290,33 @@ public class ConfigTest {
     public void emptyApiKeyAndHeadersStayEmpty() {
         Config.Snapshot s = Config.read(new MemoryPrefs()
                 .put(Config.KEY_API_KEY, "")
+                .put(Config.KEY_GOOGLE_API_KEY, " ")
                 .put(Config.KEY_EXTRA_HEADERS, "  "));
         assertEquals("", s.apiKey);
+        assertEquals("", s.googleApiKey);
         assertEquals("", s.extraHeaders);
         assertTrue(s.apiKey.isEmpty());
+    }
+
+    @Test
+    public void traditionalProtocolsUseDedicatedUsabilityAndVersion() {
+        Config.Snapshot googleWeb = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB));
+        assertTrue(googleWeb.isUsable());
+
+        Config.Snapshot googleApiWithoutKey = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API));
+        assertFalse(googleApiWithoutKey.isUsable());
+
+        Config.Snapshot googleApiWithKey = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)
+                .put(Config.KEY_GOOGLE_API_KEY, "g-key-1"));
+        Config.Snapshot googleApiWithOtherKey = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)
+                .put(Config.KEY_GOOGLE_API_KEY, "g-key-2"));
+        assertTrue(googleApiWithKey.isUsable());
+        assertNotEquals(googleWeb.version(), googleApiWithKey.version());
+        assertNotEquals(googleApiWithKey.version(), googleApiWithOtherKey.version());
+        assertFalse(googleApiWithKey.version().contains("g-key-1"));
     }
 }

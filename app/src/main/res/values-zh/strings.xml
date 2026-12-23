@@ -39,8 +39,16 @@
     <string name="hint_switch_loading">正在读取已保存设置。</string>
     <string name="hint_switch_invalid">已保存设置无效，请先重置。</string>
     <string name="hint_switch_draft">开关显示当前草稿；Discord 中的变更需保存、同步并重启后生效。</string>
-    <string name="label_protocol">服务协议</string>
+    <string name="label_protocol">翻译服务</string>
+    <string name="group_model_translation">模型翻译</string>
+    <string name="group_traditional_translation">传统翻译</string>
+    <string name="tag_model_translation">模型</string>
+    <string name="tag_traditional_translation">传统</string>
+    <string name="service_google_web">Google 网页翻译</string>
+    <string name="service_google_api">Google 翻译</string>
     <string name="hint_protocol">API URL 填写到 /v1，系统会自动追加协议端点。</string>
+    <string name="hint_google_web">使用内置 Google 网页端翻译接口，无需 API 密钥。</string>
+    <string name="hint_google_api">使用内置 Google 翻译 API，请在下方填写 API 密钥。</string>
     <string name="label_streaming">流式请求</string>
     <string name="label_api_url">API URL</string>
     <string name="hint_api_url">https://api.openai.com/v1</string>

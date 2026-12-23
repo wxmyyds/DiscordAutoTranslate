@@ -29,6 +29,7 @@ public class ConfigurationSyncTest {
     @Test
     public void scopeUsesTheSameImportSaveAndRemoteTransactionChain() {
         assertTrue(ConfigurationSync.CONFIG_KEYS.contains(Config.KEY_TRANSLATION_SCOPE));
+        assertTrue(ConfigurationSync.CONFIG_KEYS.contains(Config.KEY_GOOGLE_API_KEY));
         TranslationScope scope = new TranslationScope(false, java.util.Collections.singletonList(
                 new TranslationScope.Rule("123456789012345678", "server", true)), java.util.Collections.emptyList());
         FakePrefs local = localBeforeImport();
