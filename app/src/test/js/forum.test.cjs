@@ -13,13 +13,14 @@ function bundlesFromVersionJava(version) {
     const nativeMatch = src.match(/\.put\("nativeModule",\s*"([^"]+)"\)/);
     assert.ok(nativeMatch, 'nativeModule missing in Discord' + version + '.java');
     const entries = [];
-    const bundleRe = /\.put\("([0-9a-f]{40})",\s*new JSONObject\(\)([\s\S]*?)\)/g;
+    const bundleRe = /\.put\("([0-9a-f]{40})",\s*new JSONObject\(\)((?:\s*\.put\("[a-zA-Z]+",\s*\d+\))+)\)/g;
     let match;
     while ((match = bundleRe.exec(src)) !== null) {
         const modules = {};
         const modRe = /\.put\("([a-zA-Z]+)",\s*(\d+)\)/g;
         let mod;
         while ((mod = modRe.exec(match[2])) !== null) modules[mod[1]] = Number(mod[2]);
+        assert.equal(Object.keys(modules).length, 12, 'Expected 12 module IDs for ' + match[1]);
         entries.push({hash: match[1], modules, nativeModule: nativeMatch[1]});
     }
     assert.ok(entries.length > 0, 'No forum bundles in Discord' + version + '.java');
