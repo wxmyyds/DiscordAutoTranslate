@@ -122,8 +122,8 @@ public final class ForumHooks {
                                 Context react = (Context) hooks.context.invoke(chain.getThisObject());
                                 hooks.react = new WeakReference<>(react);
                                 String payload = input.substring(PREFIX.length());
-                                if ("icon".equals(payload)) {
-                                    response = ModuleResources.translationImage(react);
+                                if ("icons".equals(payload)) {
+                                    response = ModuleResources.forumIconsJson(react);
                                 } else {
                                     response = ForumBinding.handle(new JSONObject(payload));
                                     if (response != null) ProjectLog.infoOnce("forum.bound", "Forum binding accepted");

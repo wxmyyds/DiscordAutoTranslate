@@ -33,6 +33,8 @@ public final class ModuleResources {
     private static final String ICON_TRANSLATE = "translate_24";
     /** 翻译中图标（旋转）。 */
     private static final String ICON_PROGRESS = "progress_activity_24";
+    /** 失败图标。 */
+    private static final String ICON_ERROR = "error_24";
 
     /**
      * 显式引用 R.drawable，防止开启资源压缩（shrinkResources）时
@@ -42,6 +44,7 @@ public final class ModuleResources {
     private static final int[] KEEP_ALIVE = {
             R.drawable.translate_24,
             R.drawable.progress_activity_24,
+            R.drawable.error_24,
     };
 
     private static volatile XposedInterface sXposed;
@@ -52,6 +55,7 @@ public final class ModuleResources {
 
     private static volatile Drawable sTranslate;
     private static volatile Drawable sProgress;
+    private static volatile Drawable sError;
 
     private ModuleResources() {
     }
@@ -69,6 +73,7 @@ public final class ModuleResources {
         sResolved = false;
         sTranslate = null;
         sProgress = null;
+        sError = null;
     }
 
     /** 一次性解析模块资源表；成功后缓存，后续调用为纯内存读取。 */
@@ -132,11 +137,36 @@ public final class ModuleResources {
         }
     }
 
-    /** RN Image cannot access the module resource table. Render the same untinted vector once. */
-    public static String translationImage(Context context) {
-        Drawable source = translateIcon(context);
+    /** 失败图标。未解析成功时返回 null。 */
+    @Nullable
+    public static Drawable errorIcon(@Nullable Context ctx) {
+        Drawable cached = sError;
+        if (cached != null || ctx == null) {
+            return cached;
+        }
+        synchronized (ModuleResources.class) {
+            if (sError == null && ensureResources(ctx)) {
+                sError = resolve(ICON_ERROR);
+            }
+            return sError;
+        }
+    }
+
+    /** RN Image cannot access the module resource table. Render the untinted module vector once. */
+    public static String forumIconsJson(Context context) {
+        try {
+            return new org.json.JSONObject()
+                    .put("translate", encodeIcon(translateIcon(context), ICON_TRANSLATE))
+                    .put("error", encodeIcon(errorIcon(context), ICON_ERROR))
+                    .toString();
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException("Forum icon encoding failed", e);
+        }
+    }
+
+    private static String encodeIcon(@Nullable Drawable source, String name) {
         if (source == null || source.getConstantState() == null)
-            throw new IllegalStateException("Missing translation icon");
+            throw new IllegalStateException("Missing icon: " + name);
         Drawable icon = source.getConstantState().newDrawable().mutate();
         Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
         try {
@@ -144,7 +174,7 @@ public final class ModuleResources {
             icon.draw(new Canvas(bitmap));
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-                throw new IllegalStateException("Translation icon encoding failed");
+                throw new IllegalStateException("Icon encoding failed: " + name);
             return "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
         } finally {
             bitmap.recycle();

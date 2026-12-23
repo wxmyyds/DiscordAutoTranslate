@@ -40,7 +40,8 @@ for (const version of [340013, 352017]) {
             const element = (type, props, key) => ({type, props, key});
             const requests = [];
             let iconRequests = 0;
-            const iconUri = 'data:image/png;base64,AA==';
+            const translateUri = 'data:image/png;base64,AA==';
+            const errorUri = 'data:image/png;base64,BB==';
             const thread = {id: '123456789012345678', name: 'Title', guild_id: '234567890123456789',
                 parent_id: '345678901234567890', isForumPost: () => true};
             const responses = [];
@@ -64,9 +65,9 @@ for (const version of [340013, 352017]) {
                     return {getItem: async str => {
                         assert.ok(str.startsWith(config.prefix));
                         const payload = str.slice(config.prefix.length);
-                        if (payload === 'icon') {
+                        if (payload === 'icons') {
                             iconRequests++;
-                            return iconUri;
+                            return JSON.stringify({translate: translateUri, error: errorUri});
                         }
                         requests.push(JSON.parse(payload));
                         return JSON.stringify({texts: ['标题'], status: 'TRANSLATED'});
@@ -100,7 +101,7 @@ for (const version of [340013, 352017]) {
             assert.equal(button.props.style.right, 0);
             const iconEl = button.props.children;
             assert.equal(iconEl.type, 'image');
-            assert.equal(iconEl.props.source.uri, iconUri);
+            assert.equal(iconEl.props.source.uri, translateUri);
             assert.equal(iconEl.props.style.tintColor, '#5865f2');
             assert.equal(iconRequests, 1);
             let stopped = false;

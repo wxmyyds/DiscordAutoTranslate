@@ -12,7 +12,7 @@
         const h = React.createElement;
         const Forum = React.createContext(null);
         const transport = RN.TurboModuleRegistry.getEnforcing(config.nativeModule);
-        let icon;
+        let icons;
         const send = (data, action) => transport.getItem(config.prefix + JSON.stringify({...data, action}));
 
         // Project only visible text slots. Never inspect arbitrary props, message.content,
@@ -36,9 +36,9 @@
             const serial = React.useRef(0);
             const update = React.useCallback(action => {
                 const token = ++serial.current;
-                if (card && !icon) icon = transport.getItem(config.prefix + 'icon');
-                Promise.all([send(data, action), card ? icon : null]).then(([raw, image]) => {
-                    if (serial.current === token) setResult(raw ? {data, image, value: JSON.parse(raw)} : null);
+                if (card && !icons) icons = transport.getItem(config.prefix + 'icons').then(JSON.parse);
+                Promise.all([send(data, action), card ? icons : null]).then(([raw, images]) => {
+                    if (serial.current === token) setResult(raw ? {data, images, value: JSON.parse(raw)} : null);
                 }, () => { if (serial.current === token) setResult(null); });
             }, [data, card]);
             React.useEffect(() => {
@@ -63,8 +63,8 @@
                         alignItems: 'center', justifyContent: 'center', zIndex: 1},
                     onPress: event => { event.stopPropagation(); update('click'); }
                 }, busy ? h(RN.ActivityIndicator, {size: 'small', color}) :
-                    h(RN.Image, {source: {uri: result.image}, accessible: false,
-                        style: {width: 21, height: 21, tintColor: color}})));
+                    h(RN.Image, {source: {uri: failed ? result.images.error : result.images.translate},
+                        accessible: false, style: {width: 21, height: 21, tintColor: color}})));
         }
 
         function Title({element}) {
