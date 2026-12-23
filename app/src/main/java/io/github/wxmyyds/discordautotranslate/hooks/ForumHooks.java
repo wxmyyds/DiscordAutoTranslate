@@ -3,7 +3,8 @@ package io.github.wxmyyds.discordautotranslate.hooks;
 import android.content.Context;
 import org.json.JSONObject;
 
-import java.io.DataInputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -15,11 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.ZipFile;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
-import io.github.wxmyyds.discordautotranslate.core.HookConfigurationLoader;
+import io.github.wxmyyds.discordautotranslate.core.ModuleResources;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 
 /** Metro owns the UI. Only tagged, non-persistent requests cross the Promise boundary. */
@@ -27,8 +29,9 @@ public final class ForumHooks {
     private static final String PREFIX = "dat:forum:v1:";
     private static volatile ForumHooks current;
     private final Method context, emit, resolve, split;
-    private final String sourceHash;
-    private final File script;
+    private final HookConfiguration config;
+    private final File directory;
+    private final String code;
     private volatile WeakReference<Object> react = new WeakReference<>(null);
     private boolean loaded, closing;
 
@@ -36,17 +39,31 @@ public final class ForumHooks {
                        String apk) throws Exception {
         JSONObject spec = config.hook("forum.request");
         JSONObject loader = config.hook("forum.assets");
-        sourceHash = loader.getString("sourceHash");
+        this.config = config;
+        this.directory = directory;
         split = assets.getParameterTypes()[0].getMethod(loader.getString("splitMethod"),
                 String.class, String.class);
         resolve = request.getParameterTypes()[1].getMethod(spec.getString("resolveMethod"), Object.class);
         context = request.getDeclaringClass().getMethod(spec.getString("contextMethod"));
         emit = context.getReturnType().getMethod(spec.getString("emitMethod"), String.class, Object.class);
-        String code = HookConfigurationLoader.readAsset(apk, "forum.js");
-        if (code == null) throw new IOException("Missing forum script");
-        JSONObject data = new JSONObject().put("modules", loader.getJSONObject("modules"))
-                .put("nativeModule", spec.getString("nativeModule")).put("prefix", PREFIX);
-        script = new File(directory, "dat-forum-" + config.versionCode() + ".js");
+        try (ZipFile zip = new ZipFile(apk)) {
+            java.util.zip.ZipEntry entry = zip.getEntry("assets/forum.js");
+            if (entry == null) throw new IOException("Missing forum script");
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    zip.getInputStream(entry), StandardCharsets.UTF_8))) {
+                StringBuilder source = new StringBuilder();
+                char[] buffer = new char[4096];
+                int count;
+                while ((count = reader.read(buffer)) != -1) source.append(buffer, 0, count);
+                code = source.toString();
+            }
+        }
+    }
+
+    private File scriptFor(String hash, JSONObject modules) throws Exception {
+        JSONObject data = new JSONObject().put("modules", modules).put("prefix", PREFIX)
+                .put("nativeModule", config.hook("forum.request").getString("nativeModule"));
+        File script = new File(directory, "dat-forum-" + config.versionCode() + "-" + hash + ".js");
         File temp = File.createTempFile("dat-forum-", ".tmp", directory);
         try {
             Files.write(temp.toPath(), (code + "(globalThis," + data + ");").getBytes(StandardCharsets.UTF_8));
@@ -54,6 +71,7 @@ public final class ForumHooks {
         } finally {
             Files.deleteIfExists(temp.toPath());
         }
+        return script;
     }
 
     public static void install(XposedModule module, ClassLoader cl, HookConfiguration config,
@@ -101,9 +119,15 @@ public final class ForumHooks {
                         String response = null;
                         try {
                             if (lease != null) {
-                                hooks.react = new WeakReference<>(hooks.context.invoke(chain.getThisObject()));
-                                response = ForumBinding.handle(new JSONObject(input.substring(PREFIX.length())));
-                                if (response != null) ProjectLog.infoOnce("forum.bound", "Forum binding accepted");
+                                Context react = (Context) hooks.context.invoke(chain.getThisObject());
+                                hooks.react = new WeakReference<>(react);
+                                String payload = input.substring(PREFIX.length());
+                                if ("icon".equals(payload)) {
+                                    response = ModuleResources.translationImage(react);
+                                } else {
+                                    response = ForumBinding.handle(new JSONObject(payload));
+                                    if (response != null) ProjectLog.infoOnce("forum.bound", "Forum binding accepted");
+                                }
                             }
                         } catch (Exception error) {
                             ProjectLog.warnOnce("forum.request", "Forum binding rejected: "
@@ -128,20 +152,16 @@ public final class ForumHooks {
 
     private synchronized void bootstrap(InputStream stream, Object delegate) throws Exception {
         if (closing) return;
-        DataInputStream header = new DataInputStream(stream);
-        if (header.readLong() != 0xc61fbc03c103191fL) throw new IOException("Not Hermes bytecode");
-        header.readInt(); // bytecode version precedes the 20-byte source identifier
-        byte[] hash = new byte[20];
-        header.readFully(hash);
-        StringBuilder actual = new StringBuilder();
-        for (byte value : hash) actual.append(Integer.toHexString(256 + (value & 255)).substring(1));
-        if (!sourceHash.contentEquals(actual)) {
-            ProjectLog.warnOnce("forum.bundle", "Unrecognized forum bundle; no component hooks installed");
+        String hash = ForumBundle.sourceHash(stream);
+        JSONObject modules = config.forumModules(hash);
+        if (modules == null) {
+            ProjectLog.warnOnce("forum.bundle." + hash, "Unknown forum Hermes source: " + hash);
             return;
         }
+        File script = scriptFor(hash, modules);
         split.invoke(delegate, script.getAbsolutePath(), "dat-forum.js");
         loaded = true;
-        ProjectLog.infoOnce("forum.bootstrap", "Matched Hermes source; forum script queued");
+        ProjectLog.infoOnce("forum.bootstrap." + hash, "Forum script queued for Hermes source: " + hash);
     }
 
     static void refresh(String row) {

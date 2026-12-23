@@ -1,6 +1,6 @@
 # 渲染、投影与行刷新
 
-宿主签名与字段只维护在版本 [profile](../app/src/main/assets/hook-config/)，新适配流程见 [Hook 适配 Skill](../.agents/skills/discord-hook-adaptation/SKILL.md)。
+宿主签名与字段只维护在独立版本实现 [versions/](../app/src/main/java/io/github/wxmyyds/discordautotranslate/versions/)，新适配流程见 [Hook 适配 Skill](../.agents/skills/discord-hook-adaptation/SKILL.md)。
 
 ## 捕获与严格回填
 
@@ -44,7 +44,7 @@
 
 ## 论坛
 
-两版的论坛卡片和详情标题由 React Native 渲染。ForumHooks 校验主包 Hermes 标识，加载同一份 forum.js，仅在 profile 指定的 Metro 工厂内包装 JSX。卡片保留外层原生点击，右上角 Pressable 切换整卡。预览只取最终可见文本槽，不解析消息 Markdown；纯媒体网格不额外显示正文。详情首行和导航标题仅在论坛上下文中替换对应帖子名。聊天链接预览不在此范围。
+两版的论坛卡片和详情标题由 React Native 渲染。ForumHooks 在每次加载主包（随包或 OTA）时读取 Hermes 标识，匹配该版本在 `bundles` 中声明的 Metro 映射后生成对应脚本并加载 `forum.js`，仅在目标工厂内包装 JSX。卡片保留外层原生点击，右上角 Pressable 渲染与全局一致的统一翻译图标并切换整卡。预览只取最终可见文本槽，不解析消息 Markdown；纯媒体网格不额外显示正文。详情首行和导航标题仅在论坛上下文中替换对应帖子名。聊天链接预览不在此范围。
 
 ForumBinding 按帖子 ID 隔离首帖正文，使用帖子频道和服务器 ID 进行范围检查；标题和预览槽走 Primitive、HookBridge 和 CardState。详情只绑定标题，不移除列表成员。结果通过 React 事件按帖通知，组件重读当前段键；订阅清理、请求序号和输入身份共同阻止复用串位。带模块前缀的 Promise 由 Hook 消费，不落入宿主缓存。
 

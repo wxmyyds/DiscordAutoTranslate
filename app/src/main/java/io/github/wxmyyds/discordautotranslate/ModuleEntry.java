@@ -12,7 +12,8 @@ import androidx.annotation.Nullable;
 import io.github.wxmyyds.discordautotranslate.core.Config;
 import io.github.wxmyyds.discordautotranslate.core.HookCleanup;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
-import io.github.wxmyyds.discordautotranslate.core.HookConfigurationLoader;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersion;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import io.github.wxmyyds.discordautotranslate.core.ModuleResources;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 import io.github.wxmyyds.discordautotranslate.core.Scheduler;
@@ -146,10 +147,8 @@ public class ModuleEntry extends XposedModule {
             restoredVersionCode = bundle.getInt("hookVersionCode", -1);
             if (restoredVersionCode >= 0) {
                 try {
-                    // Reload from the new APK, never reactivate the old generation's
-                    // serialized profile after selectors/constructor metadata changed.
-                    restored = HookConfigurationLoader.load(
-                            getModuleApplicationInfo().sourceDir, restoredVersionCode);
+                    DiscordVersion implementation = DiscordVersions.find(restoredVersionCode);
+                    if (implementation != null) restored = implementation.configuration();
                 } catch (Throwable t) {
                     ProjectLog.info("hot reload profile restoration failed error="
                             + t.getClass().getSimpleName());
@@ -233,13 +232,12 @@ public class ModuleEntry extends XposedModule {
                     TARGET_PACKAGE, 0);
             int versionCode = packageInfo.versionCode;
             ProjectLog.info("selecting hook profile for versionCode=" + versionCode);
-            HookConfiguration config = HookConfigurationLoader.load(
-                    getModuleApplicationInfo().sourceDir, versionCode);
-            if (config == null) {
+            DiscordVersion implementation = DiscordVersions.find(versionCode);
+            if (implementation == null) {
                 ProjectLog.warn("no hook profile for Discord versionCode=" + versionCode);
                 return;
             }
-            install(cl, config, context.getCodeCacheDir());
+            install(cl, implementation.configuration(), context.getCodeCacheDir());
             installed = true;
         } catch (Throwable t) {
             ProjectLog.info("configured hook installation failed errorClass="

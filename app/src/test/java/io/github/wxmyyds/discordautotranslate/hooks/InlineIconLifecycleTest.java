@@ -76,7 +76,7 @@ public class InlineIconLifecycleTest {
         JSONObject root = new JSONObject().put("schemaVersion", 1).put("versionCode", 352017)
                 .put("hooks", new JSONObject().put("message.render", new JSONObject()
                         .put("enabled", true).put("target", target).put("shadowViewGetter", getter)));
-        HookConfiguration config = HookConfiguration.parse(root.toString(), 352017);
+        HookConfiguration config = HookConfiguration.fromDefinitions(root, 352017);
         assertEquals(render, config.findMethod("message.render", FakeBodyView.class.getClassLoader()));
         HookConfiguration.activate(config);
     }

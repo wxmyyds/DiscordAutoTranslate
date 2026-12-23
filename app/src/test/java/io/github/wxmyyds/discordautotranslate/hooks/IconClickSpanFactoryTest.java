@@ -6,8 +6,7 @@ import android.text.style.ClickableSpan;
 import android.view.View;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
 import io.github.wxmyyds.discordautotranslate.core.StateStore;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -64,9 +63,8 @@ public class IconClickSpanFactoryTest {
     }
 
     private JSONObject specification(int version, Class<?> span) throws Exception {
-        JSONObject root = new JSONObject(Files.readString(Path.of(
-                "src/main/assets/hook-config/" + version + ".json")));
-        HookConfiguration.activate(HookConfiguration.parse(root.toString(), version));
+        JSONObject root = DiscordVersions.find(version).configuration().snapshot();
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(root, version));
         JSONObject spec = root.getJSONObject("iconClick");
         spec.put("spanClass", span.getName());
         spec.put("interfaces", new JSONArray().put(NestedClick.class.getName()));

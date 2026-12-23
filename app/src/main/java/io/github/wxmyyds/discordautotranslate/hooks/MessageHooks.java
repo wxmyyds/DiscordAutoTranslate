@@ -23,7 +23,7 @@ import io.github.libxposed.api.XposedModule;
 
 /**
  * 根据活动版本配置安装消息绑定、正文渲染和文本转换 Hook。
- * 类名、方法签名及参数位置只保存在 {@code hook-config/<versionCode>.json}；
+ * 类名、方法签名及参数位置只保存在 {@code versions/Discord<versionCode>.java}；
  * 本类负责稳定的翻译与重渲染行为，句柄立即登记到入口拥有的唯一清理列表。
  */
 public final class MessageHooks {

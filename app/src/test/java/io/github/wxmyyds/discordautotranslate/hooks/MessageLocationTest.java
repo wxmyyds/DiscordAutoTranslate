@@ -11,8 +11,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import java.lang.reflect.InvocationTargetException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 
 /** Profile-driven reflection on JVM fixtures, not a claim to validate Discord bytecode. */
 public class MessageLocationTest {
@@ -217,13 +216,11 @@ public class MessageLocationTest {
     }
 
     private static HookConfiguration parse(JSONObject root, int version) throws Exception {
-        return HookConfiguration.parse(root.toString(), version);
+        return HookConfiguration.fromDefinitions(root, version);
     }
 
     private static JSONObject shipped(int version) throws Exception {
-        String json = Files.readString(Path.of("src/main/assets/hook-config/" + version + ".json"));
-        HookConfiguration.parse(json, version);
-        return new JSONObject(json);
+        return DiscordVersions.find(version).configuration().snapshot();
     }
 
     private static JSONObject fixtureProfile(int version) throws Exception {

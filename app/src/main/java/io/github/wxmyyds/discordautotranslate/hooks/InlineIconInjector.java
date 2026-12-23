@@ -250,7 +250,6 @@ public final class InlineIconInjector {
             case TRANSLATING:
                 return ModuleResources.progressIcon(context);
             case FAILED:
-                return ModuleResources.errorIcon(context);
             case TRANSLATED:
             default:
                 return ModuleResources.translateIcon(context);

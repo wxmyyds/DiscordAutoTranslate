@@ -101,7 +101,7 @@ public class EmbedBindingTest {
     }
 
     private void activate() throws Exception {
-        HookConfiguration.activate(HookConfiguration.parse(root.toString(), 352017));
+        HookConfiguration.activate(HookConfiguration.fromDefinitions(root, 352017));
     }
 
     @After public void clearProfile() { HookConfiguration.activate(null); }

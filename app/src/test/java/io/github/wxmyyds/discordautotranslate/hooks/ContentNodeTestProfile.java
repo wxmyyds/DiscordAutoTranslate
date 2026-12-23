@@ -46,7 +46,7 @@ final class ContentNodeTestProfile {
                     .put("typeAliases", aliases)
                     .put("members", members)
                     .toString();
-            HookConfiguration.activate(HookConfiguration.parse(json, 352017));
+            HookConfiguration.activate(HookConfiguration.fromDefinitions(new JSONObject(json), 352017));
         } catch (JSONException e) {
             throw new AssertionError("Invalid content-node test profile", e);
         }

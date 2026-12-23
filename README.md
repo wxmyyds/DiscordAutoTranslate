@@ -19,7 +19,7 @@ Discord Android 的 LSPosed 自动翻译模块，基于 LibXposed API 102。消�
 | 340.13 | 340013 | 正文、回复预览、富 Embed、投票、论坛 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQC_FsEpTW9pQYQTZZX4XrKJAUecfhaG98Q7V0cyTK1MIqg?e=QTqag5) |
 | 352.17 | 352017 | 正文、回复预览、富 Embed、投票、论坛 | [下载](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQCbMILHoJWrQYp5eeZrkUTAAT85sbCHsOEhamnOonbWzCg?e=qh9gUL) |
 
-仅支持表中列出的 Discord 版本。论坛适配以这两版安装包内的前端资源为准。Discord 单独更新资源且标识不匹配时不会加载论坛脚本；脚本已加载时更新模块须重启 Discord。暂不支持聊天中的帖子链接预览、图片 OCR、语音及其他界面文本翻译。
+仅支持表中列出的 Discord 版本。论坛适配按实际加载的前端资源（含已核实的 OTA 热更新包）精确匹配。Discord 下发尚未适配的新前端包时不会加载论坛脚本，不影响普通消息翻译；脚本已加载时更新模块须重启 Discord。暂不支持聊天中的帖子链接预览、图片 OCR、语音及其他界面文本翻译。
 
 ## 安装与设置
 

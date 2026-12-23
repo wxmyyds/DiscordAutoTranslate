@@ -1,6 +1,6 @@
 # 架构与生命周期
 
-用户功能及支持版本见 [README](../README.md)，协作要求见 [AGENTS.md](../AGENTS.md)。具体宿主类、字段、参数和构造器以 `app/src/main/assets/hook-config/<versionCode>.json` 为唯一配置来源。
+用户功能及支持版本见 [README](../README.md)，协作要求见 [AGENTS.md](../AGENTS.md)。具体宿主类、字段、参数、构造器和论坛前端包映射以 `versions/Discord<versionCode>.java` 为唯一定义来源。
 
 ## 唯一处理链
 
@@ -16,8 +16,8 @@
 
 | 位置 | 职责 |
 |---|---|
-| `ModuleEntry` | 唯一 Xposed 入口、profile 选择、Hook 句柄所有权、运行屏障与生命周期 |
-| `core/HookConfiguration*`、`Reflect` | APK 内精确版本配置加载、配置解析、类型及成员访问 |
+| `ModuleEntry` | 唯一 Xposed 入口、版本选择、Hook 句柄所有权、运行屏障与生命周期 |
+| `versions/Discord*`、`core/HookConfiguration`、`Reflect` | 各版本独立 Java 绑定定义、运行时校验、类型及成员访问 |
 | `core/ContentTree`、`TextExtractor` | 按出现位置捕获结构并生成请求输入 |
 | `core/StateStore`、`TranslationTaskId`、`Scheduler`、`TranslationCache` | 状态、任务所有权、调度及结果复用 |
 | `hooks/MessageHooks`、`EmbedHooks`、`PollHooks`、`ForumHooks` | 原生绑定与转换作用域；输入由 profile 指定 |
@@ -45,7 +45,7 @@ Embed 段键隔离正文，并包含整张卡片的段序列 hash 及当前段�
 
 入口声明位于 `app/src/main/resources/META-INF/xposed/`：`java_init.list` 只列 `ModuleEntry`，`scope.list` 为 `com.discord`，`module.prop` 声明 API 102 及热重载。
 
-`onModuleLoaded` 先读取日志开关再记录启动诊断；`onPackageReady` 安装唯一 `Application.attach` 启动 Hook。取得 Discord `PackageInfo.versionCode` 后，只从模块 APK 读取同名 JSON。未知版本不安装消息 Hook；无效配置或必需目标解析失败不能切换到其他版本。
+`onModuleLoaded` 先读取日志开关再记录启动诊断；`onPackageReady` 安装唯一 `Application.attach` 启动 Hook。取得 Discord `PackageInfo.versionCode` 后，从 `DiscordVersions` 查找精确对应的 Java 版本实现。未知版本不安装 Hook；目标解析失败不切换到其他版本。
 
 Hook 安装期间 `HookRuntime` 暂停，拦截器仅执行宿主。全部必需 Hook 注册成功后才激活业务。拦截器、点击、结果交付及渲染回调必须持有运行租约；暂停关闭新准入，退出等待已有租约全部释放。当前 profile 的十一项必需 ID 为正文绑定/渲染/转换、Embed 绑定、Poll 根绑定/选项绑定/文本 setter/无障碍 setter、论坛 assets/file 加载与请求桥。句柄创建成功即登记到 `ModuleEntry` 的唯一列表。
 
@@ -57,6 +57,6 @@ Hook 安装期间 `HookRuntime` 暂停，拦截器仅执行宿主。全部必需
 
 旧代次先关闭业务准入并等待已进入的调用退出，再取消请求并确认所有当前及退休调度器线程退出。随后在主线程停止图标动画和 Poll 触摸回调，清除注入 builder 及正文私有折叠测量 TextView 中的模块图标/点击 span，保留其原生文本及其他 span。通过已登记的最新原生绑定恢复宿主可见文本，确认可见及私有文本不再包含旧模块 span，最后解绑句柄并清理状态、缓存、宿主构造缓存、渲染队列和模块资源。调用、线程或 UI 清理超时及失败均拒绝热重载并要求重启；不把“请求取消”当作“线程已退出”，也不手工重写宿主文本掩盖清理失败。
 
-新代次在解绑前从旧句柄快照恢复目标 ClassLoader，用保存的 versionCode 从新 APK 读取 profile，再检查必需目标。只从该 profile 的消息绑定类恢复 loader，不能采用 `Application.attach` 的系统 loader。资料恢复、解绑或安装不完整均阻止继续安装并明确要求重启。
+新代次在解绑前从旧句柄快照恢复目标 ClassLoader，用保存的 versionCode 从新代次的 `DiscordVersions` 构建定义，再检查必需目标。只从该版本的消息绑定类恢复 loader，不能采用 `Application.attach` 的系统 loader。资料恢复、解绑或安装不完整均阻止继续安装并明确要求重启。
 
 `ProjectLog` 的框架输出回调随模块入口挂载，清理时解除，避免日志额外持有旧入口。日志关闭仍执行相同安装、取消、拒绝与清理逻辑。

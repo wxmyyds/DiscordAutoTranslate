@@ -511,7 +511,7 @@ public class ContentNodeConstructorTest {
     }
 
     private static HookConfiguration activate(JSONObject root) throws JSONException {
-        HookConfiguration configuration = HookConfiguration.parse(root.toString(), 352017);
+        HookConfiguration configuration = HookConfiguration.fromDefinitions(root, 352017);
         HookConfiguration.activate(configuration);
         return configuration;
     }
@@ -570,7 +570,7 @@ public class ContentNodeConstructorTest {
     }
 
     private static void rejects(JSONObject root) {
-        assertThrows(JSONException.class, () -> HookConfiguration.parse(root.toString(), 352017));
+        assertThrows(JSONException.class, () -> HookConfiguration.fromDefinitions(root, 352017));
     }
 
     private static List<Object> list(Object... nodes) {
