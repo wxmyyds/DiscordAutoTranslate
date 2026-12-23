@@ -43,7 +43,7 @@ public class GoogleTranslateTest {
         assertTrue(withKeep.contains("%3Ck12%2F%3E"));
         assertFalse(withKeep.contains("keep1"));
         assertEquals("检查 <keep1/> 和 <keep12/>",
-                GoogleTranslate.extractWebText("[[["检查 <k1/> 和 <k12/>","Check <k1/> and <k12/>"]]]"));
+                GoogleTranslate.extractWebText("[[[\"检查 <k1/> 和 <k12/>\",\"Check <k1/> and <k12/>\"]]]"));
     }
 
     @Test
