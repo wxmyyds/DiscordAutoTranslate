@@ -67,7 +67,10 @@ public final class ForumHooks {
         File temp = File.createTempFile("dat-forum-", ".tmp", directory);
         try {
             Files.write(temp.toPath(), (code + "(globalThis," + data + ");").getBytes(StandardCharsets.UTF_8));
-            if (!temp.setReadOnly() || !temp.renameTo(script)) throw new IOException("Forum install failed");
+            if (!temp.setReadOnly()) throw new IOException("Forum script permissions failed");
+            Files.move(temp.toPath(), script.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(temp.toPath());
         }

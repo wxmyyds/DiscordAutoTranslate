@@ -40,7 +40,7 @@ final class ForumBinding {
         CardState.Card card = CardState.forKey(title);
         if ("bind".equals(action)) {
             // Detail and grid titles do not replace the list's current preview membership.
-            if (card == null || list) card = CardState.bind(row, title, keys);
+            if (card == null || (list && !card.keys.equals(keys))) card = CardState.bind(row, title, keys);
             for (int i = 0; i < keys.size(); i++) bridge.onMessageBound(keys.get(i), sources.get(i));
         } else {
             if (card == null || (list && !card.keys.equals(keys))) return null;

@@ -36,7 +36,13 @@
             const serial = React.useRef(0);
             const update = React.useCallback(action => {
                 const token = ++serial.current;
-                if (card && !icons) icons = transport.getItem(config.prefix + 'icons').then(JSON.parse);
+                if (card && !icons) {
+                    const loading = transport.getItem(config.prefix + 'icons').then(raw => {
+                        if (!raw) throw new Error('Missing forum icons');
+                        return JSON.parse(raw);
+                    });
+                    icons = loading.catch(error => { if (icons === loading) icons = null; throw error; });
+                }
                 Promise.all([send(data, action), card ? icons : null]).then(([raw, images]) => {
                     if (serial.current === token) setResult(raw ? {data, images, value: JSON.parse(raw)} : null);
                 }, () => { if (serial.current === token) setResult(null); });
