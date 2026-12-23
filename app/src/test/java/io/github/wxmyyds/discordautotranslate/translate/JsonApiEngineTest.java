@@ -807,7 +807,7 @@ public class JsonApiEngineTest {
     public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
         AtomicReference<String> contentType = new AtomicReference<>();
-        FakeConnection connection = new FakeConnection("[[["你好世界","Hello world"]],null,"en"]") {
+        FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
             @Override public void setRequestProperty(String key, String value) {
                 super.setRequestProperty(key, value);
                 if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
@@ -842,7 +842,7 @@ public class JsonApiEngineTest {
 
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
         FakeConnection connection = new FakeConnection(
-                "{"data":{"translations":[{"translatedText":"こんにちは"}]}}");
+                "{\"data\":{\"translations\":[{\"translatedText\":\"こんにちは\"}]}}");
         Config.Snapshot cfg = Config.read(new MemoryPrefs()
                 .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)
                 .put(Config.KEY_GOOGLE_API_KEY, "key-123")
