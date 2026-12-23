@@ -194,19 +194,8 @@ final class Discord340013 extends DiscordVersion {
                         .put("contextField", "$context")
                         .put("pathField", "$assetUrl")
                         .put("bundles", new JSONObject()
-                                .put("81093651d0f9165fb59db2f51585253a61cc1aec", new JSONObject()
-                                        .put("markup", 4122)
-                                        .put("react", 31)
-                                        .put("native", 27)
-                                        .put("jsx", 33)
-                                        .put("channels", 1348)
-                                        .put("post", 11116)
-                                        .put("gridHeader", 11118)
-                                        .put("listBody", 11139)
-                                        .put("preview", 11140)
-                                        .put("beginning", 11499)
-                                        .put("header", 10076)
-                                        .put("shared", 10084))));
+                                .put("81093651d0f9165fb59db2f51585253a61cc1aec", forumBundle340013())
+                                .put("dc3ee5cf2fb9cce8a42b7f653406f4ca0c9951c7", forumBundle340013())));
         d.hook("forum.file",
                 method("com.facebook.react.bridge.JSBundleLoader$Companion$createFileLoader$1", "loadScript", false, "java.lang.String",
                         "com.facebook.react.bridge.JSBundleLoaderDelegate"),
@@ -221,6 +210,22 @@ final class Discord340013 extends DiscordVersion {
                         .put("contextMethod", "getReactApplicationContext")
                         .put("emitMethod", "emitDeviceEvent")
                         .put("nativeModule", "NativeCacheModule"));
+    }
+
+    private static JSONObject forumBundle340013() throws JSONException {
+        return new JSONObject()
+                .put("markup", 4122)
+                .put("react", 31)
+                .put("native", 27)
+                .put("jsx", 33)
+                .put("channels", 1348)
+                .put("post", 11116)
+                .put("gridHeader", 11118)
+                .put("listBody", 11139)
+                .put("preview", 11140)
+                .put("beginning", 11499)
+                .put("header", 10076)
+                .put("shared", 10084);
     }
 
     private static JSONObject iconClick() throws JSONException {
