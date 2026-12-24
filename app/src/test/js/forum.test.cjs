@@ -47,6 +47,7 @@ for (const version of [340013, 352017]) {
             const responses = [];
             let scope, data, cleanup;
             const react = {
+                Fragment: 'fragment',
                 createElement(type, props, ...children) {
                     return element(type, {...props, children: children.length === 1 ? children[0] : children});
                 },
@@ -65,7 +66,6 @@ for (const version of [340013, 352017]) {
                     return {getItem: async str => {
                         assert.ok(str.startsWith(config.prefix));
                         const payload = str.slice(config.prefix.length);
-                        if (payload.startsWith('diag:')) return null;
                         if (payload === 'icons') {
                             iconRequests++;
                             return JSON.stringify({translate: translateUri, error: errorUri});
@@ -96,7 +96,8 @@ for (const version of [340013, 352017]) {
             assert.ok(removed);
             const view = card.type(card.props);
             assert.equal(view.props.children.length, 2);
-            const [provider, button] = view.props.children;
+            const [provider, buttonWrapper] = view.props.children;
+            const button = buttonWrapper.type(buttonWrapper.props);
             assert.equal(button.type, 'button');
             assert.equal(button.props.style.top, 0);
             assert.equal(button.props.style.right, 0);
@@ -111,18 +112,40 @@ for (const version of [340013, 352017]) {
             assert.equal(requests.at(-1).action, 'click');
             assert.equal(iconRequests, 1);
             scope = provider.props.value;
-            for (const id of [m.listBody, m.gridHeader, m.beginning, m.shared]) {
+            for (const id of [m.listBody, m.gridHeader, m.shared]) {
                 const title = jsx[id]('title', {title: 'Title', hasUnreads: true, isForumPost: true, accessibleTitle: 'Title'});
                 assert.equal(title.type(title.props).props.title, '标题');
             }
+            const detailTitle = jsx[m.beginning]('title', {title: 'Title', isForumPost: true, accessibleTitle: 'Title'});
+            assert.equal(detailTitle.props.inlineToggle, true);
+            const detailTitleEl = detailTitle.type(detailTitle.props).props.title;
+            assert.equal(detailTitleEl.type, 'fragment');
+            assert.equal(detailTitleEl.props.children[0], '标题');
+            const inlineBtn = detailTitleEl.props.children[1].type(detailTitleEl.props.children[1].props);
+            assert.equal(inlineBtn.type, 'text');
+            assert.equal(inlineBtn.props.accessibilityRole, 'button');
+            assert.equal(inlineBtn.props.children[0], ' ');
+            assert.equal(inlineBtn.props.children[1].type, 'image');
+            assert.equal(inlineBtn.props.children[1].props.source.uri, translateUri);
+            let detailStopped = false;
+            inlineBtn.props.onPress({stopPropagation() { detailStopped = true; }});
+            assert.ok(detailStopped);
+            assert.equal(requests.at(-1).action, 'click');
+
             const opaque = element('mention', {children: 'Do not send'});
+            function SpoilerRevealProvider({children}) { return children; }
             scope = {...scope, preview: '["Body"]', state: {texts: ['标题', '正文']}};
-            const body = jsx[m.preview]('text', {lineClamp: 2, children: [element('markup', {children: 'Body'}), opaque]});
+            const body = jsx[m.preview]('text', {lineClamp: 2, children: element(SpoilerRevealProvider, {
+                children: [element('markup', {children: 'Body'}), opaque]
+            })});
             const projected = body.type(body.props);
-            assert.equal(projected.props.children[0].props.children, '正文');
-            assert.equal(projected.props.children[1], opaque);
+            assert.equal(projected.props.children.type, SpoilerRevealProvider);
+            assert.equal(projected.props.children.props.children[0].props.children, '正文');
+            assert.equal(projected.props.children.props.children[1], opaque);
             assert.equal(projected.props.lineClamp, 2);
-            assert.equal(jsx[m.beginning]('detail', {channel: thread}).props.card, undefined);
+            const detailScope = jsx[m.beginning]('detail', {channel: thread});
+            assert.equal(detailScope.props.card, undefined);
+            assert.equal(detailScope.props.showButton, true);
             assert.equal(jsx[m.header]('header', {channelId: thread.id, guildId: thread.guild_id}).props.thread, thread);
             const ordinary = {...thread, isForumPost: () => false};
             assert.equal(jsx[m.beginning]('detail', {channel: ordinary}).type, 'detail');
