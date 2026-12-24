@@ -76,7 +76,9 @@ public class CookieStoreTest {
         // Secure cookie must not be sent over plain HTTP; HOST default path is /translate_a.
         assertEquals("HOST=1", store.cookieHeader(new URL("http://translate.googleapis.com/translate_a/single")));
         assertNull(store.cookieHeader(new URL("https://evil.com/")));
-        assertNull(store.cookieHeader(new URL("https://translate.googleapis.com/translate_other")));
+        // /translate_other does not match HOST's /translate_a path, only DOM's / path.
+        assertEquals("DOM=2", store.cookieHeader(new URL("https://translate.googleapis.com/translate_other")));
+        assertNull(store.cookieHeader(new URL("http://translate.googleapis.com/translate_other")));
 
         // Advance past Max-Age=60s and verify expiration & disk pruning.
         now.addAndGet(61_000L);
