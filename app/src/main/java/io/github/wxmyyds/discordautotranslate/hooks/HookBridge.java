@@ -486,16 +486,11 @@ public final class HookBridge {
     void onTranslateResult(TranslationTaskId task, boolean accepted,
                            @Nullable String translated, @Nullable Throwable error) {
         ProjectLog.info("translation result received accepted=" + accepted
-                + " translatedPresent=" + (translated != null && !translated.isEmpty())
-                + " errorClass=" + (error == null ? "none" : error.getClass().getSimpleName())
-                + " errorKind=" + (error instanceof TranslationException
-                        ? ((TranslationException) error).kind().name() : "none")
-                + " causeClass=" + (error == null || error.getCause() == null
-                        ? "none" : error.getCause().getClass().getSimpleName()));
+                + " translatedPresent=" + (translated != null && !translated.isEmpty()));
         boolean admitted = accepted && translationAllowed(task.messageId, config);
         boolean success = admitted && error == null && translated != null && !translated.isEmpty();
         if (!StateStore.get().complete(task, admitted, translated,
-                success ? null : admitted ? describe(error) : null)) return;
+                success ? null : admitted ? TranslationException.originalMessage(error) : null)) return;
         if (success) TranslationCache.get().put(task.contentHash, translated);
         refreshTranslation(task.messageId);
     }
@@ -510,17 +505,6 @@ public final class HookBridge {
         CardState.Card card = CardState.forKey(key);
         if (card != null && card.titleKey != null && !key.equals(card.titleKey))
             RerenderRegistry.rerender(card.titleKey);
-    }
-
-    /** 把异常转换为可读且不泄露密钥的描述。 */
-    private static String describe(@Nullable Throwable t) {
-        if (t == null) {
-            return "未知错误";
-        }
-        if (t instanceof TranslationException) {
-            return ((TranslationException) t).userMessage();
-        }
-        return t.getClass().getSimpleName();
     }
 
     /** 富文本结构未能按严格规则重建时，将网络成功转换为可见翻译失败。 */

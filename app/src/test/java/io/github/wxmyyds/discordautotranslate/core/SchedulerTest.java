@@ -455,8 +455,8 @@ public class SchedulerTest {
             assertFalse(obsolete.accepted);
             assertNull(obsolete.translated);
             assertTrue(obsolete.error instanceof TranslationException);
-            assertEquals(TranslationException.Kind.CANCELLED,
-                    ((TranslationException) obsolete.error).kind());
+            assertEquals("任务已失效",
+                    ((TranslationException) obsolete.error).getMessage());
             assertEquals(1, s.discardedCount());
             assertEquals(1, s.completedCount());
             assertEquals(0, s.failedCount());
@@ -468,11 +468,11 @@ public class SchedulerTest {
     }
 
     @Test
-    public void errorIsClassifiedAndReported() throws Exception {
+    public void errorIsReportedWithOriginalMessage() throws Exception {
         Scheduler s = new Scheduler();
         try {
             Scheduler.Engine failing = text -> {
-                throw new TranslationException(TranslationException.Kind.NETWORK, "boom");
+                throw new TranslationException("boom");
             };
             Collector c = new Collector();
             submit(s, "1", "h1", "hello", failing, ALWAYS, c);
@@ -480,7 +480,7 @@ public class SchedulerTest {
             assertTrue(c.accepted);
             assertNull(c.translated);
             assertTrue(c.error instanceof TranslationException);
-            assertEquals(TranslationException.Kind.NETWORK, ((TranslationException) c.error).kind());
+            assertEquals("boom", ((TranslationException) c.error).getMessage());
             assertEquals(1, s.failedCount());
         } finally {
             s.shutdown();
@@ -494,7 +494,7 @@ public class SchedulerTest {
             AtomicInteger calls = new AtomicInteger();
             Scheduler.Engine alwaysTimeout = text -> {
                 calls.incrementAndGet();
-                throw new TranslationException(TranslationException.Kind.TIMEOUT, "timeout");
+                throw new TranslationException("timeout");
             };
             Collector c = new Collector();
             submit(s, "1", "h1", "hello", alwaysTimeout, ALWAYS, c);
@@ -514,7 +514,7 @@ public class SchedulerTest {
             AtomicInteger calls = new AtomicInteger();
             Scheduler.Engine authFail = text -> {
                 calls.incrementAndGet();
-                throw new TranslationException(TranslationException.Kind.HTTP, "unauthorized", 401, null);
+                throw new TranslationException("unauthorized");
             };
             Collector c = new Collector();
             submit(s, "1", "h1", "hello", authFail, ALWAYS, c);
@@ -532,7 +532,7 @@ public class SchedulerTest {
             AtomicInteger calls = new AtomicInteger();
             Scheduler.Engine flaky = text -> {
                 calls.incrementAndGet();
-                throw new TranslationException(TranslationException.Kind.TIMEOUT, "timeout");
+                throw new TranslationException("timeout");
             };
             Collector c = new Collector();
             submit(s, "1", "h1", "hello", flaky, ALWAYS, c);
@@ -546,9 +546,9 @@ public class SchedulerTest {
     }
 
     @Test
-    public void rateLimitErrorHasReadableMessage() {
-        TranslationException e = new TranslationException(TranslationException.Kind.RATE_LIMIT, "限流", 429, null);
-        assertTrue(e.userMessage().contains("限流"));
+    public void errorMessageIsKeptVerbatim() {
+        TranslationException e = new TranslationException("限流");
+        assertEquals("限流", e.getMessage());
     }
 
     @Test

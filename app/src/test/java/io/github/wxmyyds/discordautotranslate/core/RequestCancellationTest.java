@@ -46,8 +46,7 @@ public class RequestCancellationTest {
             worker.join(5000);
             assertFalse(worker.isAlive());
             assertTrue(failure.get() instanceof TranslationException);
-            assertEquals(TranslationException.Kind.CANCELLED,
-                    ((TranslationException) failure.get()).kind());
+            assertEquals("任务已取消", ((TranslationException) failure.get()).getMessage());
             assertEquals(1, connection.disconnects.get());
             assertTrue(request.isCancelled());
         } finally {
@@ -105,7 +104,7 @@ public class RequestCancellationTest {
             request.attach(connection);
             fail("Interrupted attachment must fail");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CANCELLED, e.kind());
+            assertEquals("任务已取消", e.getMessage());
             assertTrue(Thread.currentThread().isInterrupted());
             assertEquals(1, connection.disconnects.get());
         } finally {

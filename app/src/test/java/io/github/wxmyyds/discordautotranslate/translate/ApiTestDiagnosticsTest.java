@@ -13,7 +13,6 @@ import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 import io.github.wxmyyds.discordautotranslate.core.Protocols;
-import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -79,7 +78,7 @@ public class ApiTestDiagnosticsTest {
     }
 
     @Test
-    public void offlineAndNetworkConfigurationFailuresUseTheSameReasonWithoutIo() throws Exception {
+    public void offlineAndNetworkConfigurationFailuresShowRawMessagesWithoutIo() throws Exception {
         Config.Snapshot[] invalid = {
                 Config.invalidSnapshot(),
                 Config.read(new MemoryPrefs().put(Config.KEY_PROTOCOL, "invalid-private-protocol")),
@@ -90,17 +89,25 @@ public class ApiTestDiagnosticsTest {
                 Config.read(new MemoryPrefs().put(Config.KEY_MODEL, "")),
                 Config.read(new MemoryPrefs().put(Config.KEY_SYSTEM_PROMPT, ""))
         };
-        for (Config.Snapshot cfg : invalid) {
+        String[] messages = {
+                "配置读取失败，请修复设置后重新加载。",
+                "配置内容无效，请检查设置后重新保存。",
+                "配置内容无效，请检查设置后重新保存。",
+                "API URL 必须以 http:// 或 https:// 开头",
+                "API URL 必须以 http:// 或 https:// 开头",
+                "额外请求头格式无效（第 1 行）",
+                "配置内容无效，请检查设置后重新保存。",
+                "配置内容无效，请检查设置后重新保存。"
+        };
+        for (int i = 0; i < invalid.length; i++) {
+            Config.Snapshot cfg = invalid[i];
             assertFailure(ApiTester.selfCheck(cfg), ApiTester.TestKind.CONFIGURATION,
-                    TranslationException.Kind.CONFIG, TranslationException.Reason.CONFIG_INVALID,
-                    0, "TranslationException");
+                    messages[i], null);
             Harness harness = new Harness(cfg, url -> {
                 throw new AssertionError("Configuration failure must not open HTTP");
             });
             for (ApiTester.TestKind kind : NETWORK_TESTS) {
-                assertFailure(harness.call(kind, PRIVATE_INPUT), kind,
-                        TranslationException.Kind.CONFIG, TranslationException.Reason.CONFIG_INVALID,
-                        0, "TranslationException");
+                assertFailure(harness.call(kind, PRIVATE_INPUT), kind, messages[i], null);
                 harness.assertReleased(0);
             }
         }
@@ -114,23 +121,18 @@ public class ApiTestDiagnosticsTest {
                     "https:///v1", "https://private.invalid:65536/v1",
                     "https://private.invalid:-2/v1", "https://private.invalid:abc/v1",
                     "https://private.invalid/private path/v1"};
-            String[] types = {"URISyntaxException", "URISyntaxException",
-                    "IllegalArgumentException", "IllegalArgumentException",
-                    "IllegalArgumentException", "IllegalArgumentException", "URISyntaxException"};
-            for (int i = 0; i < invalidUrls.length; i++) {
+            for (String invalidUrl : invalidUrls) {
                 Config.Snapshot cfg = Config.read(new MemoryPrefs()
-                        .put(Config.KEY_API_URL, invalidUrls[i])
+                        .put(Config.KEY_API_URL, invalidUrl)
                         .put(Config.KEY_PROTOCOL, protocol).put(Config.KEY_STREAMING, false));
                 assertFailure(ApiTester.selfCheck(cfg), ApiTester.TestKind.CONFIGURATION,
-                        TranslationException.Kind.CONFIG, TranslationException.Reason.CONFIG_INVALID,
-                        0, types[i]);
+                        "API 基础地址或协议无效", null);
                 Harness harness = new Harness(cfg, url -> {
                     throw new AssertionError("Malformed URL reached connection factory");
                 });
                 for (ApiTester.TestKind kind : NETWORK_TESTS) {
                     assertFailure(harness.call(kind, PRIVATE_INPUT), kind,
-                            TranslationException.Kind.CONFIG, TranslationException.Reason.CONFIG_INVALID,
-                            0, types[i]);
+                            "API 基础地址或协议无效", null);
                     harness.assertReleased(0);
                 }
             }
@@ -148,13 +150,7 @@ public class ApiTestDiagnosticsTest {
                         Harness harness = new Harness(config(protocol, streaming, false),
                                 url -> connection);
                         ApiTester.Result result = harness.call(kind, PRIVATE_INPUT);
-                        assertFailure(result, kind,
-                                status == 429 ? TranslationException.Kind.RATE_LIMIT
-                                        : TranslationException.Kind.HTTP,
-                                status == 429 ? TranslationException.Reason.RATE_LIMITED
-                                        : TranslationException.Reason.HTTP_ERROR,
-                                status, "UpstreamHttpException");
-                        assertEquals(PRIVATE_BODY, result.failure.upstreamErrorBody);
+                        assertFailure(result, kind, "HTTP " + status, PRIVATE_BODY);
                         harness.assertReleased(1);
                         assertTrue(connection.disconnected);
                     }
@@ -164,18 +160,18 @@ public class ApiTestDiagnosticsTest {
     }
 
     @Test
-    public void dnsTlsAndConnectTimeoutHaveNoStatusAndRetainOnlyExceptionType() throws Exception {
+    public void dnsTlsAndConnectTimeoutShowTransportMessagesWithoutPrivateCauseText() throws Exception {
         IOException[] errors = {new UnknownHostException(PRIVATE_MESSAGE),
                 new SSLHandshakeException(PRIVATE_MESSAGE), new SocketTimeoutException(PRIVATE_MESSAGE)};
         for (IOException error : errors) {
             for (ApiTester.TestKind kind : NETWORK_TESTS) {
                 Harness harness = new Harness(config(CHAT, false, false), url -> { throw error; });
-                boolean timeout = error instanceof SocketTimeoutException;
-                assertFailure(harness.call(kind, PRIVATE_INPUT), kind,
-                        timeout ? TranslationException.Kind.TIMEOUT : TranslationException.Kind.NETWORK,
-                        timeout ? TranslationException.Reason.REQUEST_TIMEOUT
-                                : TranslationException.Reason.NETWORK_FAILURE,
-                        0, error.getClass().getSimpleName());
+                String message = error instanceof SocketTimeoutException
+                        ? "请求超时（1000ms）"
+                        : "网络错误：" + error.getClass().getSimpleName();
+                ApiTester.Result result = harness.call(kind, PRIVATE_INPUT);
+                assertFailure(result, kind, message, null);
+                assertFalse(result.failure.message.contains(PRIVATE_MESSAGE));
                 harness.assertReleased(1);
             }
         }
@@ -194,9 +190,7 @@ public class ApiTestDiagnosticsTest {
                     }
                 });
                 Harness harness = new Harness(config(protocol, true, false), url -> connection);
-                assertFailure(harness.call(kind, PRIVATE_INPUT), kind,
-                        TranslationException.Kind.TIMEOUT, TranslationException.Reason.REQUEST_TIMEOUT,
-                        200, "SocketTimeoutException");
+                assertFailure(harness.call(kind, PRIVATE_INPUT), kind, "请求超时（1000ms）", null);
                 harness.assertReleased(1);
                 assertTrue(connection.disconnected);
             }
@@ -209,15 +203,15 @@ public class ApiTestDiagnosticsTest {
             Harness before = new Harness(config(CHAT, false, false), url -> {
                 throw new IllegalStateException(PRIVATE_MESSAGE);
             });
-            assertFailure(before.call(kind, PRIVATE_INPUT), kind, TranslationException.Kind.UNKNOWN,
-                    TranslationException.Reason.UNKNOWN_FAILURE, 0, "IllegalStateException");
+            assertFailure(before.call(kind, PRIVATE_INPUT), kind,
+                    "请求失败：IllegalStateException", null);
             before.assertReleased(1);
             FakeConnection connection = new FakeConnection(new InputStream() {
                 @Override public int read() { throw new IllegalArgumentException(PRIVATE_MESSAGE); }
             });
             Harness after = new Harness(config(CHAT, false, false), url -> connection);
-            assertFailure(after.call(kind, PRIVATE_INPUT), kind, TranslationException.Kind.UNKNOWN,
-                    TranslationException.Reason.UNKNOWN_FAILURE, 200, "IllegalArgumentException");
+            assertFailure(after.call(kind, PRIVATE_INPUT), kind,
+                    "请求失败：IllegalArgumentException", null);
             after.assertReleased(1);
             assertTrue(connection.disconnected);
         }
@@ -280,8 +274,8 @@ public class ApiTestDiagnosticsTest {
                     assertSuccess(harness.call(ApiTester.TestKind.CONNECTION, PRIVATE_INPUT),
                             ApiTester.TestKind.CONNECTION, null);
                     assertFailure(harness.call(ApiTester.TestKind.TRANSLATION, ApiTester.DEFAULT_TEST_TEXT),
-                            ApiTester.TestKind.TRANSLATION, TranslationException.Kind.PARSE,
-                            TranslationException.Reason.TRANSLATION_INVALID, 200, "TranslationException");
+                            ApiTester.TestKind.TRANSLATION,
+                            "译文未通过防损坏校验：" + translationViolation(text), null);
                     harness.assertReleased(2);
                     JSONObject connectionBody = new JSONObject(connections.get(0).output.toString("UTF-8"));
                     JSONObject translationBody = new JSONObject(connections.get(1).output.toString("UTF-8"));
@@ -303,44 +297,38 @@ public class ApiTestDiagnosticsTest {
         for (String protocol : PROTOCOLS) {
             for (boolean streaming : new boolean[]{false, true}) {
                 assertResponseFailure(protocol, streaming, streaming ? "data: {\n\n" : "{",
-                        TranslationException.Kind.PARSE, TranslationException.Reason.RESPONSE_INVALID,
-                        "JSONException");
+                        "响应不是完整合法 JSON");
                 for (Object value : new Object[]{42, true, new JSONObject(), new org.json.JSONArray()}) {
                     assertResponseFailure(protocol, streaming, badTextType(protocol, streaming, value),
-                            TranslationException.Kind.PARSE, TranslationException.Reason.RESPONSE_INVALID);
+                            badTextTypeMessage(protocol, streaming, value));
                 }
                 // Chat SSE null content is explicitly optional, unlike required JSON/text fields.
                 if (!streaming || !CHAT.equals(protocol)) {
                     assertResponseFailure(protocol, streaming,
                             badTextType(protocol, streaming, JSONObject.NULL),
-                            TranslationException.Kind.PARSE, TranslationException.Reason.RESPONSE_INVALID);
+                            badTextTypeMessage(protocol, streaming, JSONObject.NULL));
                 }
                 assertResponseFailure(protocol, streaming, response(protocol, !streaming, PRIVATE_BODY),
-                        TranslationException.Kind.PARSE, streaming
-                                ? TranslationException.Reason.RESPONSE_INCOMPLETE
-                                : TranslationException.Reason.RESPONSE_INVALID,
-                        streaming ? "TranslationException" : "JSONException");
+                        streaming ? incompleteMessage(protocol) : "响应不是完整合法 JSON");
                 assertResponseFailure(protocol, streaming, stopped(protocol, streaming),
-                        TranslationException.Kind.PARSE, TranslationException.Reason.GENERATION_STOPPED);
+                        stoppedMessage(protocol));
                 assertResponseFailure(protocol, streaming, errorResponse(protocol, streaming),
-                        TranslationException.Kind.PARSE, !streaming && RESPONSES.equals(protocol)
-                                ? TranslationException.Reason.GENERATION_STOPPED
-                                : TranslationException.Reason.RESPONSE_INVALID);
+                        streaming ? "服务返回流式错误事件"
+                                : RESPONSES.equals(protocol) ? "Responses 生成失败或不完整"
+                                : "服务返回 JSON 错误响应");
                 assertResponseFailure(protocol, streaming, "",
-                        TranslationException.Kind.PARSE, streaming
-                                ? TranslationException.Reason.RESPONSE_INCOMPLETE
-                                : TranslationException.Reason.RESPONSE_INVALID);
+                        streaming ? incompleteMessage(protocol) : "响应体为空");
                 assertResponseFailure(protocol, streaming, response(protocol, streaming, " \n\t "),
-                        TranslationException.Kind.EMPTY, TranslationException.Reason.EMPTY_TEXT);
+                        "提取到的译文为空");
                 assertResponseFailure(protocol, streaming, response(protocol, streaming, ""),
-                        TranslationException.Kind.EMPTY, TranslationException.Reason.EMPTY_TEXT);
+                        "提取到的译文为空");
             }
             assertResponseFailure(protocol, true, delta(protocol, PRIVATE_BODY),
-                    TranslationException.Kind.PARSE, TranslationException.Reason.RESPONSE_INCOMPLETE);
+                    incompleteMessage(protocol));
             String completed = terminal(protocol, PRIVATE_BODY);
             assertResponseFailure(protocol, true, delta(protocol, PRIVATE_BODY)
                             + completed.substring(0, completed.length() - 1),
-                    TranslationException.Kind.PARSE, TranslationException.Reason.RESPONSE_INCOMPLETE);
+                    incompleteMessage(protocol));
         }
     }
 
@@ -351,8 +339,7 @@ public class ApiTestDiagnosticsTest {
         });
         for (String input : new String[]{null, "", " \n\t "}) {
             assertFailure(harness.call(ApiTester.TestKind.TRANSLATION, input),
-                    ApiTester.TestKind.TRANSLATION, TranslationException.Kind.EMPTY,
-                    TranslationException.Reason.EMPTY_TEXT, 0, "TranslationException");
+                    ApiTester.TestKind.TRANSLATION, "原文为空，无需翻译", null);
             harness.assertReleased(0);
         }
     }
@@ -429,16 +416,14 @@ public class ApiTestDiagnosticsTest {
                 entries.clear();
                 Harness network = new Harness(cfg, url -> { throw new UnknownHostException(PRIVATE_MESSAGE); });
                 ApiTester.Result result = network.call(kind, PRIVATE_INPUT);
-                assertFailure(result, kind, TranslationException.Kind.NETWORK,
-                        TranslationException.Reason.NETWORK_FAILURE, 0, "UnknownHostException");
+                assertFailure(result, kind, "网络错误：UnknownHostException", null);
                 assertEntries(enabled, start(kind, CHAT, false), completion(result));
                 network.assertReleased(1);
 
                 entries.clear();
                 Harness unknown = new Harness(cfg, url -> { throw new IllegalStateException(PRIVATE_MESSAGE); });
                 result = unknown.call(kind, PRIVATE_INPUT);
-                assertFailure(result, kind, TranslationException.Kind.UNKNOWN,
-                        TranslationException.Reason.UNKNOWN_FAILURE, 0, "IllegalStateException");
+                assertFailure(result, kind, "请求失败：IllegalStateException", null);
                 assertEntries(enabled, start(kind, CHAT, false), completion(result));
                 unknown.assertReleased(1);
 
@@ -450,19 +435,16 @@ public class ApiTestDiagnosticsTest {
                     connection.status = status;
                     Harness http = new Harness(cfg, url -> connection);
                     result = http.call(kind, PRIVATE_INPUT);
-                    assertFailure(result, kind, status == 200 ? TranslationException.Kind.PARSE
-                                    : status == 429 ? TranslationException.Kind.RATE_LIMIT : TranslationException.Kind.HTTP,
-                            status == 200 ? TranslationException.Reason.RESPONSE_INVALID
-                                    : status == 429 ? TranslationException.Reason.RATE_LIMITED
-                                    : TranslationException.Reason.HTTP_ERROR,
-                            status, status == 200 ? "TranslationException" : "UpstreamHttpException");
+                    assertFailure(result, kind, status == 200
+                                    ? "服务返回 JSON 错误响应" : "HTTP " + status,
+                            status == 200 ? null : PRIVATE_BODY);
                     if (status == 200) {
                         assertEntries(enabled, start(kind, CHAT, false),
                                 "api.http.response httpStatus=200", completion(result));
                     } else {
                         assertEntries(enabled, start(kind, CHAT, false),
                                 "api.http.response httpStatus=" + status,
-                                "api.upstream.error httpStatus=" + status + " body=" + PRIVATE_BODY,
+                                "api.upstream.error body=" + PRIVATE_BODY,
                                 completion(result));
                     }
                     http.assertReleased(1);
@@ -470,8 +452,8 @@ public class ApiTestDiagnosticsTest {
             }
             entries.clear();
             ApiTester.Result offline = ApiTester.selfCheck(Config.invalidSnapshot());
-            assertFailure(offline, ApiTester.TestKind.CONFIGURATION, TranslationException.Kind.CONFIG,
-                    TranslationException.Reason.CONFIG_INVALID, 0, "TranslationException");
+            assertFailure(offline, ApiTester.TestKind.CONFIGURATION,
+                    "配置读取失败，请修复设置后重新加载。", null);
             assertEntries(enabled, "api.test.start test=CONFIGURATION protocol=" + CHAT + " streaming=true",
                     completion(offline));
         }
@@ -505,11 +487,9 @@ public class ApiTestDiagnosticsTest {
                                         "api.http.response httpStatus=200",
                                         "api.test.complete test=CONNECTION outcome=SUCCESS");
                             } else {
-                                assertFailure(result, kind, text.isEmpty() ? TranslationException.Kind.EMPTY
-                                                : TranslationException.Kind.PARSE,
-                                        text.isEmpty() ? TranslationException.Reason.EMPTY_TEXT
-                                                : TranslationException.Reason.TRANSLATION_INVALID,
-                                        200, "TranslationException");
+                                assertFailure(result, kind, text.isEmpty()
+                                        ? "提取到的译文为空"
+                                        : "译文未通过防损坏校验：" + translationViolation(text), null);
                                 assertEntries(enabled, start(kind, protocol, streaming),
                                         "api.http.response httpStatus=200", completion(result));
                             }
@@ -524,11 +504,10 @@ public class ApiTestDiagnosticsTest {
                             Harness harness = new Harness(cfg, url -> connection);
                             ApiTester.Result result = harness.call(kind, PRIVATE_INPUT);
                             boolean generationStopped = body.equals(stopped(protocol, streaming));
-                            assertFailure(result, kind, TranslationException.Kind.PARSE,
-                                    generationStopped ? TranslationException.Reason.GENERATION_STOPPED
-                                            : streaming ? TranslationException.Reason.RESPONSE_INCOMPLETE
-                                            : TranslationException.Reason.RESPONSE_INVALID,
-                                    200, generationStopped || streaming ? "TranslationException" : "JSONException");
+                            assertFailure(result, kind, generationStopped
+                                    ? stoppedMessage(protocol)
+                                    : streaming ? incompleteMessage(protocol)
+                                    : "响应不是完整合法 JSON", null);
                             assertEntries(enabled, start(kind, protocol, streaming),
                                     "api.http.response httpStatus=200", completion(result));
                             harness.assertReleased(1);
@@ -541,8 +520,7 @@ public class ApiTestDiagnosticsTest {
                         });
                         Harness harness = new Harness(cfg, url -> connection);
                         ApiTester.Result result = harness.call(kind, PRIVATE_INPUT);
-                        assertFailure(result, kind, TranslationException.Kind.TIMEOUT,
-                                TranslationException.Reason.REQUEST_TIMEOUT, 200, "SocketTimeoutException");
+                        assertFailure(result, kind, "请求超时（1000ms）", null);
                         assertEntries(enabled, start(kind, protocol, streaming),
                                 "api.http.response httpStatus=200", completion(result));
                         harness.assertReleased(1);
@@ -563,8 +541,9 @@ public class ApiTestDiagnosticsTest {
             FakeConnection connection = new FakeConnection(response(CHAT, false, "译"));
             Harness harness = new Harness(cfg, url -> connection);
             ApiTester.Result result = harness.call(ApiTester.TestKind.TRANSLATION, input);
-            assertFailure(result, ApiTester.TestKind.TRANSLATION, TranslationException.Kind.PARSE,
-                    TranslationException.Reason.TRANSLATION_INVALID, 200, "TranslationException");
+            assertFailure(result, ApiTester.TestKind.TRANSLATION,
+                    "译文未通过防损坏校验：译文长度异常（1/" + input.length() + "）：疑似内容丢失",
+                    null);
             assertEntries(enabled, start(ApiTester.TestKind.TRANSLATION, CHAT, false),
                     "api.http.response httpStatus=200", completion(result));
             for (Entry entry : entries) {
@@ -589,8 +568,7 @@ public class ApiTestDiagnosticsTest {
             ApiTester.Call call = harness.newCall(kind, PRIVATE_INPUT);
             call.cancel();
             ApiTester.Result result = call.call();
-            assertFailure(result, kind, TranslationException.Kind.CANCELLED,
-                    TranslationException.Reason.CANCELLED, 0, "TranslationException");
+            assertFailure(result, kind, "任务已取消", null);
             assertEntries(true, completion(result));
             assertFalse(Thread.currentThread().isInterrupted());
             harness.assertReleased(0);
@@ -633,8 +611,7 @@ public class ApiTestDiagnosticsTest {
             assertEquals(1, harness.active().size());
             call.cancel();
             assertFailure(future.get(2, TimeUnit.SECONDS), ApiTester.TestKind.CONNECTION,
-                    TranslationException.Kind.CANCELLED, TranslationException.Reason.CANCELLED,
-                    200, "TranslationException");
+                    "任务已取消", null);
             harness.assertReleased(1);
             assertTrue(connection.disconnected);
             Field worker = ApiTester.Call.class.getDeclaredField("worker");
@@ -675,57 +652,63 @@ public class ApiTestDiagnosticsTest {
     }
 
     private static void assertFailure(ApiTester.Result result, ApiTester.TestKind testKind,
-                                      TranslationException.Kind kind, TranslationException.Reason reason,
-                                      int status, String exceptionType) throws Exception {
+                                      String expectedMessage, String upstreamBody) {
         assertFalse(result.ok);
         assertEquals(testKind, result.testKind);
         assertNull(result.translated);
         assertTrue(result.elapsedMs >= 0);
         assertNotNull(result.failure);
-        assertEquals(kind, result.failure.kind);
-        assertEquals(reason, result.failure.reason);
-        assertEquals(status, result.failure.httpStatus);
-        assertEquals(exceptionType, result.failure.exceptionType);
-        // Inspect retained state: only upstreamErrorBody may carry content; no exception message/cause.
+        assertEquals(expectedMessage, result.failure.message);
+        assertEquals(upstreamBody, result.failure.upstreamErrorBody);
+        // Retained failure state carries only the raw message and optional upstream body.
         Set<String> fields = new HashSet<>();
         for (Field field : ApiTester.Failure.class.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             assertTrue(Modifier.isFinal(field.getModifiers()));
             field.setAccessible(true);
-            Object value = field.get(result.failure);
-            assertFalse(value instanceof Throwable);
-            assertTrue(value == null || value instanceof Enum<?> || value instanceof Integer
-                    || value instanceof String);
-            if ("exceptionType".equals(field.getName())) assertEquals(exceptionType, value);
-            if ("upstreamErrorBody".equals(field.getName())) {
-                String expectedBody = status > 0 && (kind == TranslationException.Kind.HTTP
-                        || kind == TranslationException.Kind.RATE_LIMIT) ? PRIVATE_BODY : null;
-                assertEquals(expectedBody, value);
+            Object value;
+            try {
+                value = field.get(result.failure);
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
             }
+            assertFalse(value instanceof Throwable);
+            assertTrue(value == null || value instanceof String);
             fields.add(field.getName());
         }
-        assertEquals(new HashSet<>(Arrays.asList("kind", "reason", "httpStatus", "exceptionType",
-                "upstreamErrorBody")), fields);
+        assertEquals(new HashSet<>(Arrays.asList("message", "upstreamErrorBody")), fields);
     }
 
     private static void assertResponseFailure(String protocol, boolean streaming, String response,
-                                              TranslationException.Kind kind,
-                                              TranslationException.Reason reason) throws Exception {
-        assertResponseFailure(protocol, streaming, response, kind, reason, "TranslationException");
-    }
-
-    private static void assertResponseFailure(String protocol, boolean streaming, String response,
-                                              TranslationException.Kind kind,
-                                              TranslationException.Reason reason, String exceptionType)
-            throws Exception {
+                                              String expectedMessage) throws Exception {
         for (ApiTester.TestKind testKind : NETWORK_TESTS) {
             FakeConnection connection = new FakeConnection(response);
             Harness harness = new Harness(config(protocol, streaming, false), url -> connection);
-            assertFailure(harness.call(testKind, PRIVATE_INPUT), testKind, kind, reason,
-                    200, exceptionType);
+            assertFailure(harness.call(testKind, PRIVATE_INPUT), testKind, expectedMessage, null);
             harness.assertReleased(1);
             assertTrue(connection.disconnected);
         }
+    }
+
+    private static String incompleteMessage(String protocol) {
+        return "流式响应不完整：未收到结束事件（"
+                + (RESPONSES.equals(protocol) ? "response.completed"
+                : ANTHROPIC.equals(protocol) ? "message_stop" : "[DONE]") + "）";
+    }
+
+    private static String stoppedMessage(String protocol) {
+        if (RESPONSES.equals(protocol)) return "Responses 生成失败或不完整";
+        return ANTHROPIC.equals(protocol)
+                ? "生成被截断（stop_reason 非正常结束），译文不完整"
+                : "生成被截断（finish_reason 非正常结束），译文不完整";
+    }
+
+    private static String translationViolation(String text) {
+        if (text.contains(Protocols.WRAPPER_OPEN) || text.contains(Protocols.WRAPPER_CLOSE)) {
+            return "译文包含包装标签";
+        }
+        if (text.contains("<s1>")) return "译文中残留分段标记";
+        return "译文含模板占位符";
     }
 
     private static void assertRequest(JSONObject request, Config.Snapshot cfg, String text)
@@ -769,6 +752,17 @@ public class ApiTestDiagnosticsTest {
 
     private static String response(String protocol, boolean streaming, String text) {
         return streaming ? delta(protocol, text) + terminal(protocol, text) : json(protocol, text);
+    }
+
+    private static String badTextTypeMessage(String protocol, boolean streaming, Object value) {
+        if (streaming) {
+            if (CHAT.equals(protocol)) return "路径 choices.0.delta.content 的值不是字符串";
+            if (ANTHROPIC.equals(protocol)) return "路径 delta.text 的值不是字符串";
+            return "路径 delta 的值不是字符串";
+        }
+        if (CHAT.equals(protocol)) return "路径 choices.0.message.content 的值不是字符串";
+        if (ANTHROPIC.equals(protocol)) return "路径 content.0.text 的值不是字符串";
+        return "路径 content.text 的值不是字符串";
     }
 
     private static String badTextType(String protocol, boolean streaming, Object value) throws Exception {
@@ -819,10 +813,7 @@ public class ApiTestDiagnosticsTest {
     }
 
     private static String completion(ApiTester.Result result) {
-        ApiTester.Failure failure = result.failure;
-        return "api.test.complete test=" + result.testKind + " outcome=FAILURE kind=" + failure.kind
-                + " reason=" + failure.reason + " httpStatus=" + failure.httpStatus
-                + " errorClass=" + failure.exceptionType;
+        return "api.test.complete test=" + result.testKind + " outcome=FAILURE";
     }
 
     private void assertEntries(boolean enabled, String... messages) throws Exception {
@@ -831,7 +822,7 @@ public class ApiTestDiagnosticsTest {
             Entry entry = entries.get(i);
             assertEquals("DiscordAutoTranslate", entry.tag);
             assertEquals(messages[i], entry.message);
-            boolean upstreamBodyLine = entry.message.startsWith("api.upstream.error httpStatus=");
+            boolean upstreamBodyLine = entry.message.startsWith("api.upstream.error body=");
             assertEquals(messages[i].contains("outcome=FAILURE") || upstreamBodyLine
                     ? Log.WARN : Log.INFO, entry.priority);
             if (!upstreamBodyLine) for (String secret : new String[]{PRIVATE_INPUT, PRIVATE_BODY, PRIVATE_URL, PRIVATE_KEY,

@@ -32,8 +32,7 @@ public final class JsonPath {
      */
     public static String extractString(String json, @Nullable String path) throws TranslationException {
         if (path == null || path.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "响应提取路径为空");
+            throw new TranslationException("响应提取路径为空");
         }
         Object root = parse(json);
         Object cur = root;
@@ -68,7 +67,7 @@ public final class JsonPath {
     /** 解析完整 JSON 文本；只允许尾随空白。供协议层做结构化提取复用。 */
     static Object parse(String json) throws TranslationException {
         if (json == null || json.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.PARSE, "响应体为空");
+            throw new TranslationException("响应体为空");
         }
         try {
             JSONTokener tokener = new JSONTokener(json);
@@ -78,16 +77,14 @@ public final class JsonPath {
             }
             return value;
         } catch (JSONException e) {
-            throw new TranslationException(TranslationException.Kind.PARSE,
-                    "响应不是完整合法 JSON", e);
+            throw new TranslationException("响应不是完整合法 JSON", e);
         }
     }
 
     /** 所选译文字段必须为字符串，不将结构化值、数字或布尔值强制转换为文本。 */
     static String requireString(@Nullable Object value, String path) throws TranslationException {
         if (!(value instanceof String)) {
-            throw new TranslationException(TranslationException.Kind.PARSE,
-                    "路径 " + path + " 的值不是字符串");
+            throw new TranslationException("路径 " + path + " 的值不是字符串");
         }
         return (String) value;
     }
@@ -96,13 +93,13 @@ public final class JsonPath {
         try {
             return Integer.parseInt(seg);
         } catch (NumberFormatException e) {
-            throw new TranslationException(TranslationException.Kind.PARSE,
+            throw new TranslationException(
                     "路径 " + path + " 中的段 '" + seg + "' 既不是字段名也不是合法数组下标", e);
         }
     }
 
     private static TranslationException notFound(String path, int index, String seg, String why) {
-        return new TranslationException(TranslationException.Kind.PARSE,
+        return new TranslationException(
                 "按路径 " + path + " 提取失败：第 " + (index + 1) + " 段 '" + seg + "' " + why);
     }
 }

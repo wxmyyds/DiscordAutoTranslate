@@ -12,7 +12,7 @@ import java.util.Map;
 public final class ConfigurationSync {
     public static final List<String> CONFIG_KEYS = Collections.unmodifiableList(Arrays.asList(
             Config.KEY_ENABLED, Config.KEY_LOGGING_ENABLED, Config.KEY_TRANSLATION_SCOPE, Config.KEY_API_URL,
-            Config.KEY_API_KEY, Config.KEY_MODEL,
+            Config.KEY_API_KEY, Config.KEY_GOOGLE_API_KEY, Config.KEY_MODEL,
             Config.KEY_TARGET_LANG, Config.KEY_EXTRA_HEADERS, Config.KEY_SYSTEM_PROMPT,
             Config.KEY_PROTOCOL, Config.KEY_STREAMING, Config.KEY_TIMEOUT_MS,
             Config.KEY_MAX_CONCURRENCY));
@@ -217,6 +217,7 @@ public final class ConfigurationSync {
             raw.put(Config.KEY_STREAMING, snapshot.streaming);
             putUnlessDefault(raw, Config.KEY_API_URL, snapshot.apiUrl, Config.DEF_API_URL);
             putUnlessDefault(raw, Config.KEY_API_KEY, snapshot.apiKey, Config.DEF_API_KEY);
+            putUnlessDefault(raw, Config.KEY_GOOGLE_API_KEY, snapshot.googleApiKey, Config.DEF_API_KEY);
             putUnlessDefault(raw, Config.KEY_MODEL, snapshot.model, Config.DEF_MODEL);
             putUnlessDefault(raw, Config.KEY_TARGET_LANG, snapshot.targetLang, Config.DEF_TARGET_LANG);
             putUnlessDefault(raw, Config.KEY_EXTRA_HEADERS, snapshot.extraHeaders,

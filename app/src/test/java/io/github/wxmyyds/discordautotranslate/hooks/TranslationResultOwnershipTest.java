@@ -37,21 +37,20 @@ public class TranslationResultOwnershipTest {
         StateStore.Entry entry = store.obtain("row", "hash");
         TranslationTaskId task = store.begin(entry);
         bridge.onTranslateResult(task, true, null, new TranslationException(
-                TranslationException.Kind.TIMEOUT, "private detail",
-                new SocketTimeoutException("private cause")));
+                "private detail", new SocketTimeoutException("private cause")));
         assertEquals(StateStore.Status.FAILED, entry.status);
         assertNull(entry.translatedText);
         assertNull(TranslationCache.get().get("hash"));
-        assertFalse(entry.lastError.contains("private"));
+        assertEquals("private detail", entry.lastError);
     }
 
-    @Test public void unexpectedExceptionMessagesNeverEnterStateDescription() {
+    @Test public void unexpectedExceptionMessagesEnterStateVerbatim() {
         StateStore.Entry entry = store.obtain("row", "hash");
         bridge.onTranslateResult(store.begin(entry), true, null,
                 new IllegalStateException("private body https://private.invalid/secret",
                         new RuntimeException("private cause")));
         assertEquals(StateStore.Status.FAILED, entry.status);
-        assertEquals("IllegalStateException", entry.lastError);
+        assertEquals("private body https://private.invalid/secret", entry.lastError);
         assertNull(TranslationCache.get().get("hash"));
     }
 

@@ -208,8 +208,7 @@ public class ModuleEntry extends XposedModule {
                                 }
                             }
                         } catch (Throwable t) {
-                            ProjectLog.info("hook profile selection failed errorClass="
-                                    + t.getClass().getSimpleName());
+                            ProjectLog.info("hook profile selection failed:");
                         }
                         return result;
                     });
@@ -217,8 +216,7 @@ public class ModuleEntry extends XposedModule {
             bootstrapInstalled = true;
             ProjectLog.info("Application.attach bootstrap hook installed");
         } catch (Throwable t) {
-            ProjectLog.info("bootstrap hook installation failed errorClass="
-                    + t.getClass().getSimpleName());
+            ProjectLog.info("bootstrap hook installation failed:");
             installed = false;
         }
     }
@@ -240,8 +238,7 @@ public class ModuleEntry extends XposedModule {
             install(cl, implementation.configuration(), context.getCodeCacheDir());
             installed = true;
         } catch (Throwable t) {
-            ProjectLog.info("configured hook installation failed errorClass="
-                    + t.getClass().getSimpleName() + "; restart Discord required");
+            ProjectLog.info("configured hook installation failed; restart Discord required");
             installed = false;
             restartRequired = true;
         }

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
 import io.github.wxmyyds.discordautotranslate.core.TranslationException;
@@ -160,9 +161,7 @@ public class JsonApiEngineTest {
                     engine.translate("hello");
                     fail("translate must enable the shared translation validator");
                 } catch (TranslationException failure) {
-                    assertEquals(TranslationException.Kind.PARSE, failure.kind());
-                    assertEquals(TranslationException.Reason.TRANSLATION_INVALID, failure.reason());
-                    assertEquals(200, failure.httpStatus());
+                    assertEquals("译文未通过防损坏校验：译文包含包装标签", failure.getMessage());
                 }
                 assertEquals(2, opens.get());
                 assertTrue(active(engine).isEmpty());
@@ -201,9 +200,12 @@ public class JsonApiEngineTest {
                         : response.getJSONArray("choices").getJSONObject(0);
                 // org.json removes a key for Java null; JSONObject.NULL remains explicit JSON null.
                 terminal.put(anthropic ? "stop_reason" : "finish_reason", reason);
-                assertJsonFailureCleansUp(protocol, response.toString(), reason instanceof String
-                        ? TranslationException.Reason.GENERATION_STOPPED
-                        : TranslationException.Reason.RESPONSE_INVALID);
+                String expected = reason instanceof String
+                        ? (anthropic ? "生成被截断（stop_reason 非正常结束），译文不完整"
+                                : "生成被截断（finish_reason 非正常结束），译文不完整")
+                        : (anthropic ? "路径 stop_reason 的值不是字符串"
+                                : "路径 choices.0.finish_reason 的值不是字符串");
+                assertJsonFailureCleansUp(protocol, response.toString(), expected);
             }
         }
     }
@@ -216,23 +218,22 @@ public class JsonApiEngineTest {
             String normal = Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)
                     ? anthropicJson(secret) : chatJson(secret);
             assertJsonFailureCleansUp(protocol, new JSONObject(normal)
-                    .put("error", new JSONObject().put("message", secret)).toString());
-            assertJsonFailureCleansUp(protocol, new JSONObject(normal).put("type", "error").toString());
+                    .put("error", new JSONObject().put("message", secret)).toString(),
+                    "服务返回 JSON 错误响应");
+            assertJsonFailureCleansUp(protocol, new JSONObject(normal).put("type", "error").toString(),
+                    "服务返回 JSON 错误响应");
         }
         for (String field : new String[]{"refusal", "tool_calls", "function_call"}) {
             JSONObject response = new JSONObject(chatJson(secret));
             response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
                     .put(field, secret);
-            assertJsonFailureCleansUp(Config.PROTOCOL_OPENAI_COMPATIBLE, response.toString());
+            assertJsonFailureCleansUp(Config.PROTOCOL_OPENAI_COMPATIBLE, response.toString(),
+                    "Chat 响应包含拒绝或工具调用，无法提取译文");
         }
     }
 
-    private static void assertJsonFailureCleansUp(String protocol, String body) throws Exception {
-        assertJsonFailureCleansUp(protocol, body, TranslationException.Reason.RESPONSE_INVALID);
-    }
-
     private static void assertJsonFailureCleansUp(String protocol, String body,
-                                                 TranslationException.Reason reason) throws Exception {
+                                                 String expectedMessage) throws Exception {
         FakeConnection connection = new FakeConnection(body);
         AtomicInteger opens = new AtomicInteger();
         JsonApiEngine engine = new JsonApiEngine(config(protocol, false),
@@ -241,13 +242,10 @@ public class JsonApiEngineTest {
             engine.translate("hello");
             fail("JSON failure must not return text to the success/cache callback");
         } catch (TranslationException failure) {
-            assertEquals(TranslationException.Kind.PARSE, failure.kind());
-            assertEquals(reason, failure.reason());
-            assertEquals(200, failure.httpStatus());
+            assertEquals(expectedMessage, failure.getMessage());
             for (String detail : new String[]{"private body", "private.invalid", "private-key"}) {
                 assertFalse(failure.getMessage().contains(detail));
                 assertFalse(failure.toString().contains(detail));
-                assertFalse(failure.userMessage().contains(detail));
             }
             assertTrue(failure.getCause() == null);
         }
@@ -304,7 +302,7 @@ public class JsonApiEngineTest {
     public void responsesErrorsAndMalformedStreamsRejectPartialTextAndCleanUpOnce() throws Exception {
         String secret = "private body https://private.invalid/?token=secret Bearer private-key";
         String prefix = responsesDelta(0, secret);
-        for (String suffix : new String[]{"", "data: [DONE]\n\n", "data: {\n\n",
+        String[] suffixes = {"", "data: [DONE]\n\n", "data: {\n\n",
                 "event: error\ndata: " + JSONObject.quote(secret) + "\n\n",
                 "data: {\"type\":\"error\",\"message\":" + JSONObject.quote(secret) + "}\n\n",
                 "data: {\"type\":\"response.failed\",\"sequence_number\":1,\"response\":{"
@@ -312,8 +310,19 @@ public class JsonApiEngineTest {
                 "data: {\"type\":\"response.incomplete\",\"sequence_number\":1,\"response\":{"
                         + "\"incomplete_details\":{\"reason\":" + JSONObject.quote(secret) + "}}}\n\n",
                 responsesCompleted(1, "different final text"),
-                responsesCompleted(0, secret)}) {
-            FakeConnection connection = new FakeConnection(prefix + suffix);
+                responsesCompleted(0, secret)};
+        String[] messages = {
+                "流式响应不完整：未收到结束事件（response.completed）",
+                "流式事件不是 JSON 对象",
+                "响应不是完整合法 JSON",
+                "服务返回流式错误事件",
+                "服务返回流式错误事件",
+                "Responses 生成失败或不完整",
+                "Responses 生成失败或不完整",
+                "Responses 增量文本与完成响应不一致",
+                "Responses 事件顺序无效"};
+        for (int i = 0; i < suffixes.length; i++) {
+            FakeConnection connection = new FakeConnection(prefix + suffixes[i]);
             AtomicInteger opens = new AtomicInteger();
             JsonApiEngine engine = new JsonApiEngine(config(Config.PROTOCOL_OPENAI_RESPONSES, true),
                     http(url -> { opens.incrementAndGet(); return connection; }));
@@ -321,12 +330,10 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("Responses failure must reject accumulated text");
             } catch (TranslationException failure) {
-                assertEquals(TranslationException.Kind.PARSE, failure.kind());
-                assertEquals(200, failure.httpStatus());
+                assertEquals(messages[i], failure.getMessage());
                 for (String detail : new String[]{secret, "private body", "private.invalid", "private-key"}) {
                     assertFalse(failure.getMessage().contains(detail));
                     assertFalse(failure.toString().contains(detail));
-                    assertFalse(failure.userMessage().contains(detail));
                 }
             }
             assertEquals(1, opens.get());
@@ -359,9 +366,6 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("Responses must enforce the shared transport limits");
             } catch (TranslationException failure) {
-                assertEquals(TranslationException.Kind.PARSE, failure.kind());
-                assertEquals(TranslationException.Reason.RESPONSE_INVALID, failure.reason());
-                assertEquals(200, failure.httpStatus());
                 assertEquals(messages[i], failure.getMessage());
             }
             assertEquals(1, opens.get());
@@ -404,7 +408,7 @@ public class JsonApiEngineTest {
             engine.cancel(worker);
             worker.join(5000);
             assertFalse(worker.isAlive());
-            assertCancelled(failure.get(), 200);
+            assertCancelled(failure.get());
             assertEquals(1, opens.get());
             assertTrue(connection.disconnected);
             assertTrue(active(engine).isEmpty());
@@ -427,10 +431,9 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("The selected Responses mode must reject the other response format");
             } catch (TranslationException failure) {
-                assertEquals(TranslationException.Kind.PARSE, failure.kind());
-                assertEquals(streaming ? TranslationException.Reason.RESPONSE_INCOMPLETE
-                        : TranslationException.Reason.RESPONSE_INVALID, failure.reason());
-                assertEquals(200, failure.httpStatus());
+                assertEquals(streaming
+                        ? "流式响应不完整：未收到结束事件（response.completed）"
+                        : "响应不是完整合法 JSON", failure.getMessage());
             }
             assertEquals(1, opens.get());
             assertTrue(connection.disconnected);
@@ -505,9 +508,9 @@ public class JsonApiEngineTest {
                 JsonApiEngine.validateConfig(cfg);
                 fail("Expected header validation error");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.CONFIG, e.kind());
                 offlineMessage = e.getMessage();
-                assertFalse(e.userMessage().contains("private-secret"));
+                assertFalse(e.getMessage().contains("private-secret"));
+                assertFalse(e.toString().contains("private-secret"));
             }
             AtomicInteger opens = new AtomicInteger();
             JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
@@ -518,9 +521,8 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("Expected same header validation error");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.CONFIG, e.kind());
                 assertEquals(offlineMessage, e.getMessage());
-                assertFalse(e.userMessage().contains("private-secret"));
+                assertFalse(e.getMessage().contains("private-secret"));
             }
             assertEquals(0, opens.get());
             assertTrue(active(engine).isEmpty());
@@ -542,7 +544,7 @@ public class JsonApiEngineTest {
             engine.translate(" ");
             fail("Cancellation must precede input and config validation");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CANCELLED, e.kind());
+            assertEquals("任务已取消", e.getMessage());
         } finally {
             Thread.interrupted();
         }
@@ -551,14 +553,13 @@ public class JsonApiEngineTest {
                 engine.translate(input);
                 fail("Empty input must precede config validation");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.EMPTY, e.kind());
+                assertEquals("原文为空，无需翻译", e.getMessage());
             }
         }
         try {
             engine.translate("hello");
             fail("URL validation must precede header validation");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CONFIG, e.kind());
             assertEquals("API URL 必须以 http:// 或 https:// 开头", e.getMessage());
         }
         assertEquals(0, opens.get());
@@ -594,13 +595,12 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("Malicious reason must reject accumulated text");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.PARSE, e.kind());
-                assertEquals(TranslationException.Reason.GENERATION_STOPPED, e.reason());
-                assertEquals(200, e.httpStatus());
+                assertEquals(i == 0
+                        ? "生成被截断（finish_reason 非正常结束），译文不完整"
+                        : "生成被截断（stop_reason 非正常结束），译文不完整", e.getMessage());
                 for (String detail : new String[]{privateBody, privateUrl, privateSecret}) {
                     assertFalse(e.getMessage().contains(detail));
                     assertFalse(e.toString().contains(detail));
-                    assertFalse(e.userMessage().contains(detail));
                 }
                 assertTrue(e.getCause() == null);
             }
@@ -611,7 +611,7 @@ public class JsonApiEngineTest {
     }
 
     @Test
-    public void rawHttpErrorsAreClassifiedBeforeSuccessParsingWithoutBodyLeakage() throws Exception {
+    public void rawHttpErrorsKeepStatusAndExactBodyBeforeSuccessParsing() throws Exception {
         for (int status : new int[]{302, 400, 401, 403, 404, 429, 500}) {
             FakeConnection connection = new FakeConnection("secret non-SSE body");
             connection.status = status;
@@ -621,12 +621,10 @@ public class JsonApiEngineTest {
                 engine.translate("hello");
                 fail("Expected HTTP error");
             } catch (TranslationException e) {
-                assertEquals(status == 429 ? TranslationException.Kind.RATE_LIMIT
-                        : TranslationException.Kind.HTTP, e.kind());
-                assertEquals(status == 429 ? TranslationException.Reason.RATE_LIMITED
-                        : TranslationException.Reason.HTTP_ERROR, e.reason());
-                assertEquals(status, e.httpStatus());
-                assertFalse(e.userMessage().contains("secret"));
+                assertEquals("HTTP " + status, e.getMessage());
+                assertTrue(e instanceof JsonApiEngine.UpstreamHttpException);
+                assertEquals("secret non-SSE body",
+                        ((JsonApiEngine.UpstreamHttpException) e).responseBody);
             }
             assertTrue(active(engine).isEmpty());
         }
@@ -634,24 +632,25 @@ public class JsonApiEngineTest {
 
     @Test
     public void modeMismatchAndDamagedTextHaveNoRetryOrFallback() throws Exception {
-        for (String body : new String[]{chatJson("你好"),
+        String[] bodies = {chatJson("你好"),
                 "data: {\"choices\":[{\"delta\":{\"content\":\"<translate>你好\"}}]}\n\n"
                         + "data: [DONE]\n\n",
                 "data: {\"choices\":[{\"delta\":{\"content\":\"XXXXXX\"}}]}\n\n"
-                        + "data: [DONE]\n\n"}) {
+                        + "data: [DONE]\n\n"};
+        String[] messages = {
+                "流式响应不完整：未收到结束事件（[DONE]）",
+                "译文未通过防损坏校验：译文包含包装标签",
+                "译文未通过防损坏校验：译文含模板占位符"};
+        for (int i = 0; i < bodies.length; i++) {
             AtomicInteger opens = new AtomicInteger();
-            FakeConnection connection = new FakeConnection(body);
+            FakeConnection connection = new FakeConnection(bodies[i]);
             JsonApiEngine engine = new JsonApiEngine(config(Config.PROTOCOL_OPENAI_COMPATIBLE, true),
                     http(url -> { opens.incrementAndGet(); return connection; }));
             try {
                 engine.translate("hello");
                 fail("Expected strict parse rejection");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.PARSE, e.kind());
-                assertEquals(200, e.httpStatus());
-                assertEquals(body.equals(chatJson("你好"))
-                        ? TranslationException.Reason.RESPONSE_INCOMPLETE
-                        : TranslationException.Reason.TRANSLATION_INVALID, e.reason());
+                assertEquals(messages[i], e.getMessage());
             }
             assertEquals(1, opens.get());
             assertTrue(active(engine).isEmpty());
@@ -676,11 +675,10 @@ public class JsonApiEngineTest {
             engine.translate("hello");
             fail("Partial translation without a completed stream must not be accepted");
         } catch (TranslationException failure) {
-            assertEquals(TranslationException.Kind.TIMEOUT, failure.kind());
-            assertEquals(TranslationException.Reason.REQUEST_TIMEOUT, failure.reason());
-            assertEquals(200, failure.httpStatus());
+            assertEquals("请求超时（1000ms）", failure.getMessage());
             assertTrue(failure.getCause() instanceof SocketTimeoutException);
-            assertFalse(failure.userMessage().contains("private response detail"));
+            assertFalse(failure.getMessage().contains("private response detail"));
+            assertFalse(failure.toString().contains("private response detail"));
         }
         assertEquals(200, connection.status);
         assertEquals(1, opens.get());
@@ -699,9 +697,7 @@ public class JsonApiEngineTest {
             engine.translate("hello");
             fail("Missing protocol end event must reject partial translation");
         } catch (TranslationException failure) {
-            assertEquals(TranslationException.Kind.PARSE, failure.kind());
-            assertEquals(TranslationException.Reason.RESPONSE_INCOMPLETE, failure.reason());
-            assertEquals(200, failure.httpStatus());
+            assertEquals("流式响应不完整：未收到结束事件（[DONE]）", failure.getMessage());
         }
         assertEquals(200, connection.status);
         assertEquals(1, opens.get());
@@ -723,7 +719,7 @@ public class JsonApiEngineTest {
         worker.start();
         worker.join(5000);
         assertFalse(worker.isAlive());
-        assertCancelled(failure.get(), 0);
+        assertCancelled(failure.get());
         assertEquals(0, opens.get());
         assertTrue(active(engine).isEmpty());
     }
@@ -755,7 +751,7 @@ public class JsonApiEngineTest {
             release.countDown();
             worker.join(5000);
             assertFalse(worker.isAlive());
-            assertCancelled(failure.get(), 0);
+            assertCancelled(failure.get());
             assertTrue(connection.disconnected);
             assertEquals(0, connection.output.size());
             assertTrue(active(engine).isEmpty());
@@ -794,7 +790,7 @@ public class JsonApiEngineTest {
             engine.cancel(worker);
             worker.join(5000);
             assertFalse(worker.isAlive());
-            assertCancelled(failure.get(), 200);
+            assertCancelled(failure.get());
             assertTrue(connection.disconnected);
             assertTrue(active(engine).isEmpty());
         } finally {
@@ -803,12 +799,73 @@ public class JsonApiEngineTest {
         }
     }
 
-    private static void assertCancelled(Throwable failure, int status) {
+    @Test
+    public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> userAgent = new AtomicReference<>();
+        AtomicReference<String> acceptLanguage = new AtomicReference<>();
+        FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
+            @Override public void setRequestProperty(String key, String value) {
+                super.setRequestProperty(key, value);
+                if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
+                if ("User-Agent".equalsIgnoreCase(key)) userAgent.set(value);
+                if ("Accept-Language".equalsIgnoreCase(key)) acceptLanguage.set(value);
+            }
+        };
+        Config.Snapshot cfg = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB)
+                .put(Config.KEY_TARGET_LANG, "简体中文"));
+        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
+            requestedUrl.set(url);
+            return connection;
+        }));
+
+        String result = engine.translate("Hello world");
+        assertEquals("你好世界", result);
+        assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
+        assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
+        assertEquals(GoogleTranslate.WEB_USER_AGENT, userAgent.get());
+        assertEquals(GoogleTranslate.WEB_ACCEPT_LANGUAGE, acceptLanguage.get());
+        String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
+        assertEquals("client=dict-chrome-ex&sl=auto&tl=zh-CN&dt=t&dt=rm&q=Hello+world", sent);
+    }
+
+    @Test
+    public void googleApiUsesBuiltInEndpointWithKeyAndRejectsMissingKey() throws Exception {
+        Config.Snapshot missingKey = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API));
+        try {
+            JsonApiEngine.validateConfig(missingKey);
+            fail("Expected config error when Google API key is missing");
+        } catch (TranslationException expected) {
+            assertEquals("Google 翻译 API 密钥未配置", expected.getMessage());
+        }
+
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
+        FakeConnection connection = new FakeConnection(
+                "{\"data\":{\"translations\":[{\"translatedText\":\"こんにちは\"}]}}");
+        Config.Snapshot cfg = Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_API)
+                .put(Config.KEY_GOOGLE_API_KEY, "key-123")
+                .put(Config.KEY_TARGET_LANG, "日本語"));
+        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
+            requestedUrl.set(url);
+            return connection;
+        }));
+
+        String result = engine.translate("Hello");
+        assertEquals("こんにちは", result);
+        assertEquals(Config.GOOGLE_API_ENDPOINT + "?key=key-123", requestedUrl.get().toString());
+        JSONObject sent = new JSONObject(new String(connection.output.toByteArray(), StandardCharsets.UTF_8));
+        assertEquals("Hello", sent.getString("q"));
+        assertEquals("ja", sent.getString("target"));
+        assertEquals("text", sent.getString("format"));
+    }
+
+    private static void assertCancelled(Throwable failure) {
         assertTrue(String.valueOf(failure), failure instanceof TranslationException);
-        assertEquals(TranslationException.Kind.CANCELLED, ((TranslationException) failure).kind());
-        assertEquals(TranslationException.Reason.CANCELLED,
-                ((TranslationException) failure).reason());
-        assertEquals(status, ((TranslationException) failure).httpStatus());
+        assertEquals("任务已取消", ((TranslationException) failure).getMessage());
     }
 
     private static void awaitIgnoringInterrupts(CountDownLatch latch) throws IOException {

@@ -3,6 +3,7 @@ package io.github.wxmyyds.discordautotranslate.translate;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.Protocols;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
@@ -45,9 +46,8 @@ public final class JsonApiEngine implements Scheduler.Engine {
     static final class UpstreamHttpException extends TranslationException {
         final String responseBody;
 
-        UpstreamHttpException(Kind kind, Reason reason, String message, int httpStatus,
-                              String responseBody) {
-            super(kind, reason, message, httpStatus, null);
+        UpstreamHttpException(String message, String responseBody) {
+            super(message);
             this.responseBody = responseBody;
         }
     }
@@ -80,22 +80,19 @@ public final class JsonApiEngine implements Scheduler.Engine {
             // the worker; a concurrent cancel marks this handle before any connection exists.
             request.checkCancelled();
             if (text == null || text.trim().isEmpty()) {
-                throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+                throw new TranslationException("原文为空，无需翻译");
             }
             Http.Headers headers = validateConfig(cfg);
             Http.Response response = requestOnce(text, request, headers);
             String translated = response.body;
             if (translated == null || translated.trim().isEmpty()) {
-                throw new TranslationException(TranslationException.Kind.EMPTY,
-                        "提取到的译文为空", response.status, null);
+                throw new TranslationException("提取到的译文为空");
             }
             translated = translated.trim();
             if (validateTranslation) {
                 String violation = Segments.plainTextViolation(translated, text);
                 if (violation != null) {
-                    throw new TranslationException(TranslationException.Kind.PARSE,
-                            TranslationException.Reason.TRANSLATION_INVALID,
-                            "译文未通过防损坏校验：" + violation, response.status, null);
+                    throw new TranslationException("译文未通过防损坏校验：" + violation);
                 }
             }
             request.checkCancelled();
@@ -111,23 +108,40 @@ public final class JsonApiEngine implements Scheduler.Engine {
     /** Sends exactly once and retains the decoded response status for post-request validation. */
     private Http.Response requestOnce(String text, Http.Request request, Http.Headers headers)
             throws Exception {
-        // 1) 单一输入按协议构造请求体；已保存提示词也追加原样保留结构标记的规则。
-        boolean sse = cfg.streaming;
-        String systemPrompt = Config.DEF_SYSTEM_PROMPT.equals(cfg.systemPrompt)
-                ? Config.defaultSystemPromptFor(cfg.targetLang) : cfg.systemPrompt;
-        String body = Protocols.requestBody(cfg.protocol, text, systemPrompt, cfg.model,
-                sse);
-        buildHeaders(headers);
+        final Http.Response resp;
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            String form = GoogleTranslate.webFormBody(text, cfg.targetLang);
+            headers.add("User-Agent", GoogleTranslate.WEB_USER_AGENT);
+            headers.add("Accept", GoogleTranslate.WEB_ACCEPT);
+            headers.add("Accept-Language", GoogleTranslate.WEB_ACCEPT_LANGUAGE);
+            request.checkCancelled();
+            resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, form, headers, request,
+                    GoogleTranslate.createWebDecoder());
+        } else if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
+            String body = GoogleTranslate.apiJsonBody(text, cfg.targetLang);
+            String url = GoogleTranslate.apiEndpoint(cfg.googleApiKey);
+            request.checkCancelled();
+            resp = http.postJson(url, body, headers, request,
+                    GoogleTranslate.createApiDecoder());
+        } else {
+            // 1) 单一输入按协议构造请求体；已保存提示词也追加原样保留结构标记的规则。
+            boolean sse = cfg.streaming;
+            String systemPrompt = Config.DEF_SYSTEM_PROMPT.equals(cfg.systemPrompt)
+                    ? Config.defaultSystemPromptFor(cfg.targetLang) : cfg.systemPrompt;
+            String body = Protocols.requestBody(cfg.protocol, text, systemPrompt, cfg.model,
+                    sse);
+            buildHeaders(headers);
 
-        // Decoder selection is fixed for this request; no reparsing or mode detection.
-        request.checkCancelled();
-        String url = Protocols.endpoint(cfg.protocol, cfg.apiUrl);
-        Http.Response resp = http.postJson(url, body, headers, request,
-                Protocols.createDecoder(cfg.protocol, sse));
+            // Decoder selection is fixed for this request; no reparsing or mode detection.
+            request.checkCancelled();
+            String url = Protocols.endpoint(cfg.protocol, cfg.apiUrl);
+            resp = http.postJson(url, body, headers, request,
+                    Protocols.createDecoder(cfg.protocol, sse));
+        }
 
-        // 3) 状态码归类
+        // 3) HTTP 错误保留状态码语义与未经修改的上游响应正文
         if (!resp.isSuccess()) {
-            throw classifyHttpError(resp);
+            throw upstreamHttpError(resp);
         }
 
         // Successful HTTP bodies have already passed the selected protocol decoder.
@@ -163,15 +177,23 @@ public final class JsonApiEngine implements Scheduler.Engine {
      */
     public static Http.Headers validateConfig(Config.Snapshot cfg) throws TranslationException {
         if (cfg.configError != null) {
-            throw new TranslationException(TranslationException.Kind.CONFIG, cfg.configError);
+            throw new TranslationException(cfg.configError);
+        }
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            GoogleTranslate.targetLanguageCode(cfg.targetLang);
+            return new Http.Headers();
+        }
+        if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
+            GoogleTranslate.targetLanguageCode(cfg.targetLang);
+            GoogleTranslate.apiEndpoint(cfg.googleApiKey);
+            return new Http.Headers();
         }
         if (cfg.apiUrl == null || cfg.apiUrl.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.CONFIG, "API URL 未配置");
+            throw new TranslationException("API URL 未配置");
         }
         String u = cfg.apiUrl.trim().toLowerCase(java.util.Locale.US);
         if (!u.startsWith("http://") && !u.startsWith("https://")) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "API URL 必须以 http:// 或 https:// 开头");
+            throw new TranslationException("API URL 必须以 http:// 或 https:// 开头");
         }
         try {
             java.net.URI endpoint = new java.net.URI(Protocols.endpoint(cfg.protocol, cfg.apiUrl));
@@ -182,8 +204,7 @@ public final class JsonApiEngine implements Scheduler.Engine {
             endpoint.toURL();
         } catch (java.net.URISyntaxException | java.net.MalformedURLException
                  | IllegalArgumentException invalid) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "API 基础地址或协议无效", invalid);
+            throw new TranslationException("API 基础地址或协议无效", invalid);
         }
         return Http.Headers.parse(cfg.extraHeaders);
     }
@@ -210,20 +231,12 @@ public final class JsonApiEngine implements Scheduler.Engine {
         }
     }
 
-    /** Classifies HTTP status, logs its exact error body under the saved gate, and retains it for UI. */
-    private TranslationException classifyHttpError(Http.Response resp) {
-        int status = resp.status;
+    /** Logs the exact error body under the saved gate and retains it for UI display. */
+    private TranslationException upstreamHttpError(Http.Response resp) {
         if (resp.body != null && !resp.body.isEmpty()) {
-            ProjectLog.warn("api.upstream.error httpStatus=" + status + " body=" + resp.body);
+            ProjectLog.warn("api.upstream.error body=" + resp.body);
         }
-        TranslationException.Kind kind = status == 429
-                ? TranslationException.Kind.RATE_LIMIT : TranslationException.Kind.HTTP;
-        TranslationException.Reason reason = status == 429
-                ? TranslationException.Reason.RATE_LIMITED : TranslationException.Reason.HTTP_ERROR;
-        String message = status == 429 ? "限流"
-                : status == 401 || status == 403 ? "认证失败（请检查 API 密钥）"
-                : status >= 500 ? "服务端错误" : "请求失败";
-        return new UpstreamHttpException(kind, reason, message, status,
+        return new UpstreamHttpException("HTTP " + resp.status,
                 resp.body == null ? "" : resp.body);
     }
 }

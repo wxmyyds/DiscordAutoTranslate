@@ -41,7 +41,6 @@ public final class Http {
     public static final class Request {
         private boolean cancelled;
         private boolean used;
-        private int responseStatus;
         private HttpURLConnection connection;
 
         public void cancel() {
@@ -61,19 +60,14 @@ public final class Http {
 
         public synchronized void checkCancelled() throws TranslationException {
             if (cancelled || Thread.currentThread().isInterrupted()) {
-                throw new TranslationException(TranslationException.Kind.CANCELLED,
-                        "任务已取消", responseStatus, null);
+                throw new TranslationException("任务已取消");
             }
-        }
-
-        synchronized void responseReceived(int status) {
-            responseStatus = status;
         }
 
         synchronized void attach(HttpURLConnection candidate) throws TranslationException {
             if (cancelled || Thread.currentThread().isInterrupted()) {
                 candidate.disconnect();
-                throw new TranslationException(TranslationException.Kind.CANCELLED, "任务已取消");
+                throw new TranslationException("任务已取消");
             }
             if (used) {
                 candidate.disconnect();
@@ -103,7 +97,7 @@ public final class Http {
         /** Parse configured headers, rejecting malformed lines rather than ignoring them. */
         public static Headers parse(@Nullable String multiLine) throws TranslationException {
             if (multiLine == null) {
-                throw new TranslationException(TranslationException.Kind.CONFIG, "额外请求头为空");
+                throw new TranslationException("额外请求头为空");
             }
             Headers headers = new Headers();
             int lineNo = 0;
@@ -116,12 +110,10 @@ public final class Http {
                 int idx = line.indexOf(':');
                 String name = idx < 0 ? "" : line.substring(0, idx).trim();
                 if (name.isEmpty()) {
-                    throw new TranslationException(TranslationException.Kind.CONFIG,
-                            "额外请求头格式无效（第 " + lineNo + " 行）");
+                    throw new TranslationException("额外请求头格式无效（第 " + lineNo + " 行）");
                 }
                 if (!validHeaderName(name)) {
-                    throw new TranslationException(TranslationException.Kind.CONFIG,
-                            "额外请求头名称无效（第 " + lineNo + " 行）");
+                    throw new TranslationException("额外请求头名称无效（第 " + lineNo + " 行）");
                 }
                 headers.add(name, line.substring(idx + 1).trim());
             }
@@ -169,6 +161,18 @@ public final class Http {
 
     public Response postJson(String url, String jsonBody, Headers headers, Request request,
                              ResponseDecoder decoder) throws TranslationException {
+        return send("POST", url, "application/json; charset=utf-8", jsonBody, headers, request, decoder);
+    }
+
+    public Response postForm(String url, String formBody, Headers headers, Request request,
+                             ResponseDecoder decoder) throws TranslationException {
+        return send("POST", url, "application/x-www-form-urlencoded; charset=utf-8", formBody,
+                headers, request, decoder);
+    }
+
+    private Response send(String method, String url, @Nullable String contentType,
+                          @Nullable String bodyText, Headers headers, Request request,
+                          ResponseDecoder decoder) throws TranslationException {
         HttpURLConnection conn = null;
         int status = 0;
         try {
@@ -176,31 +180,34 @@ public final class Http {
             conn = connections.open(new URL(url));
             request.attach(conn);
             request.checkCancelled();
-            conn.setRequestMethod("POST");
+            conn.setRequestMethod(method);
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
-            conn.setDoOutput(true);
             conn.setUseCaches(false);
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (contentType != null) {
+                conn.setRequestProperty("Content-Type", contentType);
+            }
             conn.setRequestProperty("Accept", decoder.acceptType());
             if (headers != null) {
                 for (String[] pair : headers.pairs) {
                     conn.setRequestProperty(pair[0], pair[1]);
                 }
             }
-            byte[] payload = jsonBody.getBytes(StandardCharsets.UTF_8);
-            conn.setFixedLengthStreamingMode(payload.length);
-            request.checkCancelled();
-            try (OutputStream out = conn.getOutputStream()) {
+            if (bodyText != null) {
+                conn.setDoOutput(true);
+                byte[] payload = bodyText.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(payload.length);
                 request.checkCancelled();
-                out.write(payload);
-                request.checkCancelled();
-                out.flush();
+                try (OutputStream out = conn.getOutputStream()) {
+                    request.checkCancelled();
+                    out.write(payload);
+                    request.checkCancelled();
+                    out.flush();
+                }
             }
             request.checkCancelled();
             status = conn.getResponseCode();
-            request.responseReceived(status);
             request.checkCancelled();
             ProjectLog.info("api.http.response httpStatus=" + status);
             boolean success = status >= 200 && status < 300;
@@ -211,23 +218,16 @@ public final class Http {
             return new Response(status, body);
         } catch (TranslationException e) {
             request.checkCancelled();
-            if (status != 0 && e.httpStatus() == 0) {
-                throw new TranslationException(e.kind(), e.reason(), e.getMessage(), status,
-                        e.getCause());
-            }
             throw e;
         } catch (SocketTimeoutException e) {
             request.checkCancelled();
-            throw new TranslationException(TranslationException.Kind.TIMEOUT,
-                    "请求超时（" + timeoutMs + "ms）", status, e);
+            throw new TranslationException("请求超时（" + timeoutMs + "ms）", e);
         } catch (IOException e) {
             request.checkCancelled();
-            throw new TranslationException(TranslationException.Kind.NETWORK,
-                    "网络错误：" + e.getClass().getSimpleName(), status, e);
+            throw new TranslationException("网络错误：" + e.getClass().getSimpleName(), e);
         } catch (RuntimeException e) {
             request.checkCancelled();
-            throw new TranslationException(TranslationException.Kind.UNKNOWN,
-                    "请求失败：" + e.getClass().getSimpleName(), status, e);
+            throw new TranslationException("请求失败：" + e.getClass().getSimpleName(), e);
         } finally {
             if (conn != null) {
                 request.detach(conn);
@@ -287,8 +287,7 @@ public final class Http {
             int value = input.read();
             request.checkCancelled();
             if (value != -1 && ++bytes > MAX_RESPONSE_BYTES) {
-                throw new TranslationException(TranslationException.Kind.PARSE,
-                        "HTTP response exceeds 1 MiB byte limit");
+                throw new TranslationException("HTTP response exceeds 1 MiB byte limit");
             }
             return value;
         }
@@ -324,8 +323,7 @@ public final class Http {
         }
 
         private TranslationException invalidUtf8() {
-            return new TranslationException(TranslationException.Kind.PARSE,
-                    "响应不是合法 UTF-8");
+            return new TranslationException("响应不是合法 UTF-8");
         }
     }
 }

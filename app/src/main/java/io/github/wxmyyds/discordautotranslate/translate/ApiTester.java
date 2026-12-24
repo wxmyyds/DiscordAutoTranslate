@@ -12,40 +12,24 @@ import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 public final class ApiTester {
     public enum TestKind { CONFIGURATION, CONNECTION, TRANSLATION }
 
-    /** Failure metadata plus the unmodified non-2xx HTTP error body for settings-test display. */
+    /** Raw failure message plus the unmodified non-2xx HTTP error body for settings-test display. */
     public static final class Failure {
-        public final TranslationException.Kind kind;
-        public final TranslationException.Reason reason;
-        public final int httpStatus;
-        public final String exceptionType;
+        public final String message;
         @Nullable public final String upstreamErrorBody;
 
-        private Failure(TranslationException.Kind kind, TranslationException.Reason reason,
-                        int httpStatus, String exceptionType, @Nullable String upstreamErrorBody) {
-            this.kind = kind;
-            this.reason = reason;
-            this.httpStatus = httpStatus;
-            this.exceptionType = exceptionType;
+        private Failure(String message, @Nullable String upstreamErrorBody) {
+            this.message = message;
             this.upstreamErrorBody = upstreamErrorBody;
         }
 
         private static Failure from(Throwable failure) {
-            if (failure instanceof TranslationException) {
-                TranslationException error = (TranslationException) failure;
-                Throwable cause = error.getCause();
-                String body = error instanceof JsonApiEngine.UpstreamHttpException
-                        ? ((JsonApiEngine.UpstreamHttpException) error).responseBody : null;
-                return new Failure(error.kind(), error.reason(), error.httpStatus(),
-                        (cause == null ? error : cause).getClass().getSimpleName(), body);
-            }
-            return new Failure(TranslationException.Kind.UNKNOWN,
-                    TranslationException.Reason.UNKNOWN_FAILURE, 0,
-                    failure.getClass().getSimpleName(), null);
+            String body = failure instanceof JsonApiEngine.UpstreamHttpException
+                    ? ((JsonApiEngine.UpstreamHttpException) failure).responseBody : null;
+            return new Failure(TranslationException.originalMessage(failure), body);
         }
 
-        private static Failure cancelled(int httpStatus) {
-            return new Failure(TranslationException.Kind.CANCELLED,
-                    TranslationException.Reason.CANCELLED, httpStatus, "TranslationException", null);
+        private static Failure cancelled() {
+            return new Failure("任务已取消", null);
         }
     }
 
@@ -96,7 +80,7 @@ public final class ApiTester {
             this.testKind = testKind;
             this.text = testKind == TestKind.CONNECTION ? DEFAULT_TEST_TEXT : text;
             this.protocol = diagnosticProtocol(cfg.protocol);
-            this.streaming = cfg.streaming;
+            this.streaming = Config.isModelProtocol(cfg.protocol) && cfg.streaming;
         }
 
         @Override
@@ -106,7 +90,7 @@ public final class ApiTester {
                 if (used) throw new IllegalStateException("API test calls cannot be reused");
                 used = true;
                 if (cancelled) {
-                    Result result = new Result(testKind, null, elapsed(start), Failure.cancelled(0));
+                    Result result = new Result(testKind, null, elapsed(start), Failure.cancelled());
                     logResult(result);
                     return result;
                 }
@@ -116,11 +100,9 @@ public final class ApiTester {
             ProjectLog.info("api.test.start test=" + testKind + " protocol=" + protocol
                     + " streaming=" + streaming);
             Result result;
-            int responseStatus = 0;
             try {
                 JsonApiEngine.Exchange exchange = engine.execute(text,
                         testKind == TestKind.TRANSLATION);
-                responseStatus = exchange.httpStatus;
                 result = new Result(testKind, exchange.translated, elapsed(start), null);
             } catch (Exception failure) {
                 result = new Result(testKind, null, elapsed(start), Failure.from(failure));
@@ -131,11 +113,8 @@ public final class ApiTester {
                 }
             }
             synchronized (this) {
-                if (cancelled && (result.failure == null
-                        || result.failure.kind != TranslationException.Kind.CANCELLED)) {
-                    // Preserve known status even if cancellation wins after successful decoding.
-                    int status = result.failure == null ? responseStatus : result.failure.httpStatus;
-                    result = new Result(testKind, null, elapsed(start), Failure.cancelled(status));
+                if (cancelled) {
+                    result = new Result(testKind, null, elapsed(start), Failure.cancelled());
                 }
             }
             logResult(result);
@@ -152,7 +131,8 @@ public final class ApiTester {
     public static Result selfCheck(Config.Snapshot cfg) {
         long start = System.nanoTime();
         ProjectLog.info("api.test.start test=CONFIGURATION protocol="
-                + diagnosticProtocol(cfg.protocol) + " streaming=" + cfg.streaming);
+                + diagnosticProtocol(cfg.protocol) + " streaming="
+                + (Config.isModelProtocol(cfg.protocol) && cfg.streaming));
         Result result;
         try {
             JsonApiEngine.validateConfig(cfg);
@@ -169,20 +149,14 @@ public final class ApiTester {
     }
 
     private static String diagnosticProtocol(String protocol) {
-        if (Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
-                || Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)
-                || Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)) return protocol;
-        return "INVALID";
+        return Config.isValidProtocol(protocol) ? protocol : "INVALID";
     }
 
     private static void logResult(Result result) {
         if (result.ok) {
             ProjectLog.info("api.test.complete test=" + result.testKind + " outcome=SUCCESS");
         } else {
-            Failure failure = result.failure;
-            ProjectLog.warn("api.test.complete test=" + result.testKind + " outcome=FAILURE kind="
-                    + failure.kind + " reason=" + failure.reason + " httpStatus="
-                    + failure.httpStatus + " errorClass=" + failure.exceptionType);
+            ProjectLog.warn("api.test.complete test=" + result.testKind + " outcome=FAILURE");
         }
     }
 }

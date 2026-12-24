@@ -207,8 +207,7 @@ public class SettingsActivityTest {
         assertTrue(logs.isEmpty());
         ProjectLog.configure(loggingSnapshot(true));
         invoke(null, "recordUnexpectedTestFailure", new Class<?>[]{Throwable.class}, failure);
-        assertEquals(Arrays.asList("settings test future end status=UNKNOWN_FAILURE"
-                + " exception=AssertionError"), logs);
+        assertEquals(Arrays.asList("settings test future ended unexpectedly"), logs);
     }
 
     @Test

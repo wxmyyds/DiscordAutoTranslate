@@ -72,11 +72,38 @@ public final class Config {
     /** Anthropic Messages 协议：{@code POST /v1/messages}，译文取 content 数组中 text 块的拼接。 */
     public static final String PROTOCOL_ANTHROPIC_MESSAGES = "anthropic-messages";
 
+    /** 传统翻译：Google 网页端免 Key 接口（固定端点，不可修改）。 */
+    public static final String PROTOCOL_GOOGLE_WEB = "google-web";
+
+    /** 传统翻译：Google Cloud Translation v2 API（固定端点，需 API Key）。 */
+    public static final String PROTOCOL_GOOGLE_API = "google-api";
+
+    public static final String GOOGLE_WEB_ENDPOINT =
+            "https://translate.googleapis.com/translate_a/single";
+    public static final String GOOGLE_API_ENDPOINT =
+            "https://translation.googleapis.com/language/translate/v2";
+
+    public static final String KEY_GOOGLE_API_KEY = "google_api_key";
+
     /**
      * 默认协议必须是 OpenAI 兼容：它是历史默认请求模板的等价实现，
      * 已安装用户升级后即使不改配置，请求行为也与旧版一致。
      */
     public static final String DEF_PROTOCOL = PROTOCOL_OPENAI_COMPATIBLE;
+
+    public static boolean isTraditionalProtocol(@Nullable String protocol) {
+        return PROTOCOL_GOOGLE_WEB.equals(protocol) || PROTOCOL_GOOGLE_API.equals(protocol);
+    }
+
+    public static boolean isModelProtocol(@Nullable String protocol) {
+        return PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
+                || PROTOCOL_OPENAI_RESPONSES.equals(protocol)
+                || PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol);
+    }
+
+    public static boolean isValidProtocol(@Nullable String protocol) {
+        return isModelProtocol(protocol) || isTraditionalProtocol(protocol);
+    }
 
     /**
      * 系统提示词（独立配置项）。
@@ -137,12 +164,12 @@ public final class Config {
         public final TranslationScope translationScope;
         public final String apiUrl;
         public final String apiKey;
+        public final String googleApiKey;
         public final String model;
         public final String targetLang;
         public final String extraHeaders;
         public final String systemPrompt;
-        /** 供应商协议，取值为 {@link #PROTOCOL_OPENAI_COMPATIBLE}、
-         * {@link #PROTOCOL_OPENAI_RESPONSES} 或 {@link #PROTOCOL_ANTHROPIC_MESSAGES}。 */
+        /** 供应商协议（模型翻译或传统翻译）。 */
         public final String protocol;
         /** 是否对支持的协议使用 SSE 流式请求。 */
         public final boolean streaming;
@@ -158,6 +185,7 @@ public final class Config {
                     ? TranslationScope.parse(p.getString(KEY_TRANSLATION_SCOPE, null)) : TranslationScope.ALL;
             apiUrl = str(p, KEY_API_URL, DEF_API_URL);
             apiKey = str(p, KEY_API_KEY, DEF_API_KEY);
+            googleApiKey = str(p, KEY_GOOGLE_API_KEY, DEF_API_KEY);
             model = str(p, KEY_MODEL, DEF_MODEL);
             targetLang = str(p, KEY_TARGET_LANG, DEF_TARGET_LANG);
             extraHeaders = str(p, KEY_EXTRA_HEADERS, DEF_EXTRA_HEADERS);
@@ -176,6 +204,7 @@ public final class Config {
             translationScope = TranslationScope.ALL;
             apiUrl = DEF_API_URL;
             apiKey = DEF_API_KEY;
+            googleApiKey = DEF_API_KEY;
             model = DEF_MODEL;
             targetLang = DEF_TARGET_LANG;
             extraHeaders = DEF_EXTRA_HEADERS;
@@ -193,9 +222,7 @@ public final class Config {
                 return DEF_PROTOCOL;
             }
             String value = p.getString(KEY_PROTOCOL, null);
-            if (PROTOCOL_OPENAI_COMPATIBLE.equals(value)
-                    || PROTOCOL_OPENAI_RESPONSES.equals(value)
-                    || PROTOCOL_ANTHROPIC_MESSAGES.equals(value)) {
+            if (isValidProtocol(value)) {
                 return value;
             }
             throw new IllegalArgumentException("provider_protocol 无效");
@@ -211,7 +238,8 @@ public final class Config {
                 throw new IllegalArgumentException(key + " 为空");
             }
             if (value.trim().isEmpty()) {
-                if (KEY_API_KEY.equals(key) || KEY_EXTRA_HEADERS.equals(key)) {
+                if (KEY_API_KEY.equals(key) || KEY_GOOGLE_API_KEY.equals(key)
+                        || KEY_EXTRA_HEADERS.equals(key)) {
                     return "";
                 }
                 throw new IllegalArgumentException(key + " 为空");
@@ -242,6 +270,15 @@ public final class Config {
          * （它会被日志与诊断间接引用），这里只编码其 SHA-256 摘要。</p>
          */
         public String version() {
+            if (PROTOCOL_GOOGLE_WEB.equals(protocol)) {
+                return encode(protocol) + encode(GOOGLE_WEB_ENDPOINT) + encode(targetLang)
+                        + encode(configError == null ? "" : "invalid");
+            }
+            if (PROTOCOL_GOOGLE_API.equals(protocol)) {
+                return encode(protocol) + encode(GOOGLE_API_ENDPOINT) + encode(targetLang)
+                        + encode(configError == null ? "" : "invalid")
+                        + encode(Sha256.digestHex(googleApiKey == null ? "" : googleApiKey, ""));
+            }
             return encode(apiUrl) + encode(model) + encode(targetLang) + encode(protocol)
                     + encode(Boolean.toString(streaming)) + encode(systemPrompt)
                     + encode(configError == null ? "" : "invalid")
@@ -261,7 +298,12 @@ public final class Config {
 
         /** 是否已具备发起请求的最小配置。 */
         public boolean isUsable() {
-            return configError == null && !apiUrl.isEmpty();
+            if (configError != null) return false;
+            if (PROTOCOL_GOOGLE_WEB.equals(protocol)) return true;
+            if (PROTOCOL_GOOGLE_API.equals(protocol)) {
+                return !googleApiKey.isEmpty();
+            }
+            return !apiUrl.isEmpty();
         }
     }
 
