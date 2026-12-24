@@ -13,6 +13,31 @@
         const Forum = React.createContext(null);
         const transport = RN.TurboModuleRegistry.getEnforcing(config.nativeModule);
         let icons;
+        const seenDiag = new Set();
+        const diag = (key, message) => {
+            if (seenDiag.size > 40 || seenDiag.has(key)) return;
+            seenDiag.add(key);
+            try { transport.getItem(config.prefix + 'diag:' + message).catch(() => {}); } catch (_) {}
+        };
+        const describeNode = (node, depth = 0) => {
+            if (node == null || typeof node === 'boolean') return String(node);
+            if (typeof node === 'string') return node.trim() ? 'str' : 'blank';
+            if (typeof node === 'number') return 'num';
+            if (Array.isArray(node)) return '[' + node.slice(0, 8).map(c => describeNode(c, depth + 1)).join(',') + (node.length > 8 ? ',...' : '') + ']';
+            if (!React.isValidElement(node)) return typeof node;
+            const t = node.type;
+            let name;
+            if (t === React.Fragment) name = 'Fragment';
+            else if (t === RN.Text) name = 'RN.Text';
+            else if (t === require(m.markup).MarkupText) name = 'MarkupText';
+            else if (typeof t === 'function') name = 'fn:' + (t.displayName || t.name || '?');
+            else if (t && typeof t === 'object') name = 'obj:' + (t.displayName || (t.render && (t.render.displayName || t.render.name)) || (t.type && (t.type.displayName || t.type.name)) || '?');
+            else name = String(t);
+            const p = node.props || {};
+            const flags = (p.onPress ? '+press' : '') + (p.onLongPress ? '+long' : '') + (p.accessibilityElementsHidden ? '+hidden' : '');
+            if (depth >= 4) return name + flags + '(...)';
+            return name + flags + '(' + describeNode(p.children, depth + 1) + ')';
+        };
         const send = (data, action) => transport.getItem(config.prefix + JSON.stringify({...data, action}));
 
         // Project only visible text slots. Never inspect arbitrary props, message.content,
@@ -89,6 +114,9 @@
             const slots = [];
             if (scope && scope.showPreview)
                 project(element.props.children, text => { slots.push(text); return text; });
+            diag('preview.run:' + (scope ? scope.name : 'none') + ':' + slots.length + ':' + !!(scope && scope.showPreview),
+                'preview.run hasScope=' + !!scope + ' showPreview=' + !!(scope && scope.showPreview)
+                + ' slots=' + slots.length + ' tree=' + describeNode(element.props.children));
             const signature = JSON.stringify(slots);
             const register = scope && scope.setPreview;
             React.useEffect(() => {
@@ -106,14 +134,27 @@
             const p = element.props;
             if (id === m.post && p.thread && p.parentChannel && 'firstMessage' in p && 'media' in p) {
                 const thread = p.thread;
-                if (thread.isForumPost() && thread.parent_id === p.parentChannel.id && thread.name)
+                if (thread.isForumPost() && thread.parent_id === p.parentChannel.id && thread.name) {
+                    const showPreview = !!(p.firstMessageLoaded && p.firstMessage && p.messageContent
+                        && !p.firstMessage.blocked && !p.firstMessage.ignored && !p.senderModifier);
+                    diag('post:' + thread.id + ':' + showPreview + ':' + !!p.firstMessageLoaded,
+                        'post list=' + ('messageContent' in p)
+                        + ' loaded=' + !!p.firstMessageLoaded
+                        + ' msg=' + !!p.firstMessage
+                        + ' mc=' + (Array.isArray(p.messageContent) ? 'arr:' + p.messageContent.length : typeof p.messageContent)
+                        + ' blocked=' + !!(p.firstMessage && p.firstMessage.blocked)
+                        + ' ignored=' + !!(p.firstMessage && p.firstMessage.ignored)
+                        + ' mod=' + String(p.senderModifier)
+                        + ' showPreview=' + showPreview);
                     return h(Scope, {key: thread.id, thread, list: 'messageContent' in p, card: true,
-                        showPreview: !!(p.firstMessageLoaded && p.firstMessage && p.messageContent
-                            && !p.firstMessage.blocked && !p.firstMessage.ignored && !p.senderModifier)}, element);
+                        showPreview}, element);
+                }
             }
             if (id === m.beginning && p.channel && typeof p.channel.isForumPost === 'function'
-                    && p.channel.isForumPost() && p.channel.name)
+                    && p.channel.isForumPost() && p.channel.name) {
+                diag('beginning.scope:' + p.channel.id, 'beginning.scope keys=' + Object.keys(p).join(','));
                 return h(Scope, {key: p.channel.id, thread: p.channel, list: false}, element);
+            }
             if (id === m.header && p.channelId && p.guildId) {
                 const channel = require(m.channels).default.getChannel(p.channelId);
                 if (channel && channel.isForumPost() && channel.name)
@@ -121,8 +162,20 @@
             }
             if ((id === m.beginning && p.isForumPost === true && 'title' in p)
                     || (id === m.shared && 'accessibleTitle' in p && 'title' in p)
-                    || ((id === m.gridHeader || id === m.listBody) && 'title' in p && 'hasUnreads' in p))
+                    || ((id === m.gridHeader || id === m.listBody) && 'title' in p && 'hasUnreads' in p)) {
+                if (id === m.beginning) {
+                    diag('beginning.title', 'beginning.title type=' + typeof p.title
+                        + ' keys=' + Object.keys(p).join(',')
+                        + ' titleNode=' + describeNode(p.title));
+                }
                 return h(Title, {key: element.key, element});
+            }
+            if (id === m.preview) {
+                const keys = p ? Object.keys(p).join(',') : 'null';
+                diag('preview.el:' + keys, 'preview.el lineClamp=' + ('lineClamp' in p)
+                    + ' children=' + ('children' in p) + ' keys=' + keys
+                    + ' el=' + describeNode(element));
+            }
             if (id === m.preview && 'lineClamp' in p && 'children' in p)
                 return h(Preview, {key: element.key, element});
             return element;

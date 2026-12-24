@@ -127,6 +127,8 @@ public final class ForumHooks {
                                 String payload = input.substring(PREFIX.length());
                                 if ("icons".equals(payload)) {
                                     response = ModuleResources.forumIconsJson(react);
+                                } else if (payload.startsWith("diag:")) {
+                                    ProjectLog.info("forum.diag " + payload.substring(5));
                                 } else {
                                     response = ForumBinding.handle(new JSONObject(payload));
                                     if (response != null) ProjectLog.infoOnce("forum.bound", "Forum binding accepted");

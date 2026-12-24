@@ -65,6 +65,7 @@ for (const version of [340013, 352017]) {
                     return {getItem: async str => {
                         assert.ok(str.startsWith(config.prefix));
                         const payload = str.slice(config.prefix.length);
+                        if (payload.startsWith('diag:')) return null;
                         if (payload === 'icons') {
                             iconRequests++;
                             return JSON.stringify({translate: translateUri, error: errorUri});
