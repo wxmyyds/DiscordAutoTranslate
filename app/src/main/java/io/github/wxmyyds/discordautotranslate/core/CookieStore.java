@@ -118,9 +118,10 @@ public final class CookieStore {
         loadLocked();
     }
 
-    /** 清空内存中的 Cookie（用于热重载/测试隔离）；不会删除磁盘文件。 */
-    public synchronized void clearMemory() {
+    /** 清空内存中的 Cookie 并解绑存储文件（用于热重载/测试隔离）；不会删除磁盘文件。 */
+    public synchronized void reset() {
         entries.clear();
+        storageFile = null;
     }
 
     /** 构造发往目标 URL 的 {@code Cookie} 请求头；无匹配项时返回 null。 */
@@ -173,8 +174,11 @@ public final class CookieStore {
                 continue;
             }
             for (HttpCookie cookie : parsed) {
-                String name = cookie.getName();
-                if (name == null || name.isEmpty()) continue;
+                String rawName = cookie.getName();
+                String name = rawName == null ? "" : rawName.trim();
+                if (name.isEmpty()) continue;
+                String value = cookie.getValue() == null ? "" : cookie.getValue();
+                if (containsControlChar(name) || containsControlChar(value)) continue;
                 String domain;
                 boolean hostOnly;
                 String rawDomain = cookie.getDomain();
@@ -205,7 +209,7 @@ public final class CookieStore {
                 }
                 Entry entry = new Entry(
                         name,
-                        cookie.getValue() == null ? "" : cookie.getValue(),
+                        value,
                         domain,
                         path,
                         hostOnly,
@@ -226,6 +230,14 @@ public final class CookieStore {
         if (changed) {
             persistLocked();
         }
+    }
+
+    private static boolean containsControlChar(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c == 0x7f) return true;
+        }
+        return false;
     }
 
     private void trimCapacityLocked() {
@@ -262,17 +274,19 @@ public final class CookieStore {
                 JSONObject obj = array.optJSONObject(i);
                 if (obj == null) continue;
                 String name = obj.optString("name", "");
+                String value = obj.optString("value", "");
                 String domain = normalizeDomain(obj.optString("domain", ""));
                 String path = obj.optString("path", "/");
                 long expiresAtMs = obj.optLong("expiresAtMs", 0L);
                 if (name.isEmpty() || domain.isEmpty() || !path.startsWith("/")
+                        || containsControlChar(name) || containsControlChar(value)
                         || expiresAtMs <= now || expiresAtMs == Long.MAX_VALUE) {
                     pruned = true;
                     continue;
                 }
                 Entry entry = new Entry(
                         name,
-                        obj.optString("value", ""),
+                        value,
                         domain,
                         path,
                         obj.optBoolean("hostOnly", true),

@@ -114,6 +114,7 @@ public class ModuleEntry extends XposedModule {
             }
             Bundle state = new Bundle();
             state.putString("codeCache", codeCache.getAbsolutePath());
+            state.putString("filesDir", filesDir.getAbsolutePath());
             if (hookConfiguration != null) {
                 state.putInt("hookVersionCode", hookConfiguration.versionCode());
             }
@@ -170,7 +171,14 @@ public class ModuleEntry extends XposedModule {
         reloadConfig();
         if (restored != null && recovered != null) {
             try {
-                install(recovered, restored, new java.io.File(((Bundle) savedState).getString("codeCache")));
+                Bundle bundle = (Bundle) savedState;
+                String savedCodeCache = bundle.getString("codeCache");
+                String savedFilesDir = bundle.getString("filesDir");
+                if (savedCodeCache == null || savedFilesDir == null) {
+                    throw new IllegalStateException("Missing hot reload directory state");
+                }
+                install(recovered, restored, new java.io.File(savedCodeCache),
+                        new java.io.File(savedFilesDir));
                 installed = true;
             } catch (Throwable t) {
                 installed = false;
@@ -236,7 +244,7 @@ public class ModuleEntry extends XposedModule {
                 ProjectLog.warn("no hook profile for Discord versionCode=" + versionCode);
                 return;
             }
-            install(cl, implementation.configuration(), context.getCodeCacheDir());
+            install(cl, implementation.configuration(), context.getCodeCacheDir(), context.getFilesDir());
             installed = true;
         } catch (Throwable t) {
             ProjectLog.info("configured hook installation failed; restart Discord required");
@@ -246,9 +254,12 @@ public class ModuleEntry extends XposedModule {
     }
 
     private java.io.File codeCache;
+    private java.io.File filesDir;
 
-    private void install(ClassLoader cl, HookConfiguration config, java.io.File codeCache) {
+    private void install(ClassLoader cl, HookConfiguration config,
+                         java.io.File codeCache, java.io.File filesDir) {
         this.codeCache = codeCache;
+        this.filesDir = filesDir;
         if (restartRequired) {
             throw new IllegalStateException("Runtime lifecycle incomplete; restart Discord required");
         }
@@ -260,7 +271,7 @@ public class ModuleEntry extends XposedModule {
         try {
             ModuleResources.attach(this);
             ProjectLog.attach(this::log);
-            CookieStore.shared().attachFile(new java.io.File(codeCache, "dat_cookies.json"));
+            CookieStore.shared().attachFile(new java.io.File(filesDir, "dat_cookies.json"));
             HookConfiguration.activate(config);
             StructurableTextFactory.init(cl, config);
             Scheduler.MainThread.install();
@@ -342,8 +353,7 @@ public class ModuleEntry extends XposedModule {
             StateStore.get().onNewGeneration();
             HookBridge.get().reset();
             TranslationCache.reset();
-            CookieStore.shared().clearMemory();
-            CookieStore.shared().attachFile(null);
+            CookieStore.shared().reset();
             ForumHooks.reset();
             RerenderRegistry.clear();
             StructurableTextFactory.reset();

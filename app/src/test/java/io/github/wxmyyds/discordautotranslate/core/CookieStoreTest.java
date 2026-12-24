@@ -69,7 +69,8 @@ public class CookieStoreTest {
                 "HOST=1; Max-Age=60",
                 "DOM=2; Domain=.googleapis.com; Path=/; Max-Age=60; Secure",
                 "BAD_DOM=3; Domain=evil.com; Max-Age=60",
-                "TLD=4; Domain=.com; Max-Age=60"));
+                "TLD=4; Domain=.com; Max-Age=60",
+                "CRLF=a\r\nb; Path=/; Max-Age=60"));
 
         assertEquals("HOST=1; DOM=2", store.cookieHeader(origin));
         assertEquals("DOM=2", store.cookieHeader(new URL("https://other.googleapis.com/x")));
