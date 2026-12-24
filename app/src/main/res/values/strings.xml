@@ -72,7 +72,6 @@
     <string name="status_test_failed">Test failed. See the result below.</string>
     <string name="status_test_passed">Test passed.</string>
     <string name="status_test_failed_detail">Test failed: %1$s</string>
-    <string name="unknown_error">Unknown error</string>
     <string name="result_configuration_success">Settings check passed (%1$d ms).</string>
     <string name="result_connection_success">Connection test passed (%1$d ms).</string>
     <string name="result_translation_success">Translation test passed (%1$d ms).</string>

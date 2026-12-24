@@ -72,7 +72,6 @@
     <string name="status_test_failed">测试失败，详见下方结果。</string>
     <string name="status_test_passed">测试通过。</string>
     <string name="status_test_failed_detail">测试失败：%1$s</string>
-    <string name="unknown_error">未知错误</string>
     <string name="result_configuration_success">设置检查通过（%1$d 毫秒）。</string>
     <string name="result_connection_success">连接测试通过（%1$d 毫秒）。</string>
     <string name="result_translation_success">翻译测试通过（%1$d 毫秒）。</string>

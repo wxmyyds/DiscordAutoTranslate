@@ -79,7 +79,7 @@ HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单
 | `CONNECTION`（测试连接） | 固定探针请求成功，按所选协议及 SSE/JSON 模式完成响应解析；**HTTP 200 不够**，不能忽略无效结构、异常停止或缺少完成事件 | 无；不运行译文防损坏校验 |
 | `TRANSLATION`（测试翻译） | 测试文本的请求、完整协议解析及 `Segments` 译文防损坏校验通过（非空、包装标签、旧分段标记、保留节点定位、占位符及长度比例）；不证明宿主节点重建的行段、样式或链接投影校验通过 | 仅成功时展示译文；失败不展示部分或损坏结果 |
 
-`ApiTester.Result` 返回测试类型、成功标志、耗时和 `Failure`。设置页由唯一的 `ApiTestResultFormatter` 通过 `getString` 解析本地化资源，区分三种成功概念；失败只显示测试类型、耗时和原始错误消息，存在上游错误正文时原样追加，不显示类别、原因码、本地化建议或异常类型。耗时只用于页面显示，不进入日志。Failure 仅包含 `message / upstreamErrorBody`：`message` 是失败异常的原始消息，取消为“任务已取消”；仅非 2xx HTTP 错误携带未经修改的上游正文，其余失败的 `upstreamErrorBody` 为 null。不携带原异常对象，UI 不调用 `Throwable.getMessage()` 或 `userMessage()`。
+`ApiTester.Result` 返回测试类型、成功标志、耗时和 `Failure`。设置页由唯一的 `ApiTestResultFormatter` 通过 `getString` 解析本地化资源，区分三种成功概念；失败只显示测试类型、耗时和原始错误消息，存在上游错误正文时原样追加，不显示类别、原因码、本地化建议或异常类型。耗时只用于页面显示，不进入日志。Failure 仅包含 `message / upstreamErrorBody`：`message` 是失败异常的原始消息，取消为“任务已取消”；仅非 2xx HTTP 错误携带未经修改的上游正文，其余失败的 `upstreamErrorBody` 为 null。不携带原异常对象。
 
 ## 日志
 

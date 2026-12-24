@@ -75,7 +75,7 @@ public final class Config {
     /** 传统翻译：Google 网页端免 Key 接口（固定端点，不可修改）。 */
     public static final String PROTOCOL_GOOGLE_WEB = "google-web";
 
-    /** 传统翻译：Google Cloud Translation v2 API（需 API Key，支持自定义接口地址）。 */
+    /** 传统翻译：Google Cloud Translation v2 API（固定端点，需 API Key）。 */
     public static final String PROTOCOL_GOOGLE_API = "google-api";
 
     public static final String GOOGLE_WEB_ENDPOINT =

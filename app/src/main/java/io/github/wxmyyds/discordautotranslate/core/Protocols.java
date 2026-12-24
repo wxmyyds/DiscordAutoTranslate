@@ -183,17 +183,13 @@ public final class Protocols {
 
     /** 是否该协议支持本模块当前实现的流式响应格式。 */
     public static boolean supportsStreaming(String protocol) {
-        return Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
-                || Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)
-                || Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol);
+        return Config.isModelProtocol(protocol);
     }
 
     /** Select one strict mode once. The decoder is stateful and must never be shared. */
     public static Http.ResponseDecoder createDecoder(String protocol, boolean streaming)
             throws TranslationException {
-        if (!Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
-                && !Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)
-                && !Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)) {
+        if (!Config.isModelProtocol(protocol)) {
             throw new TranslationException("不支持的供应商协议");
         }
         return streaming ? new StreamingDecoder(protocol) : new JsonDecoder(protocol);

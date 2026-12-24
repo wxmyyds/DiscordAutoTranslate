@@ -25,15 +25,11 @@ public final class ApiTester {
         private static Failure from(Throwable failure) {
             String body = failure instanceof JsonApiEngine.UpstreamHttpException
                     ? ((JsonApiEngine.UpstreamHttpException) failure).responseBody : null;
-            return new Failure(originalMessage(failure), body);
+            return new Failure(TranslationException.originalMessage(failure), body);
         }
 
         private static Failure cancelled() {
             return new Failure("任务已取消", null);
-        }
-
-        private static String originalMessage(Throwable failure) {
-            return TranslationException.originalMessage(failure);
         }
     }
 

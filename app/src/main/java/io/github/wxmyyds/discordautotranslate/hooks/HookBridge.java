@@ -490,7 +490,7 @@ public final class HookBridge {
         boolean admitted = accepted && translationAllowed(task.messageId, config);
         boolean success = admitted && error == null && translated != null && !translated.isEmpty();
         if (!StateStore.get().complete(task, admitted, translated,
-                success ? null : admitted ? describe(error) : null)) return;
+                success ? null : admitted ? TranslationException.originalMessage(error) : null)) return;
         if (success) TranslationCache.get().put(task.contentHash, translated);
         refreshTranslation(task.messageId);
     }
@@ -505,11 +505,6 @@ public final class HookBridge {
         CardState.Card card = CardState.forKey(key);
         if (card != null && card.titleKey != null && !key.equals(card.titleKey))
             RerenderRegistry.rerender(card.titleKey);
-    }
-
-    /** 把异常转换为原始错误消息。 */
-    private static String describe(@Nullable Throwable t) {
-        return TranslationException.originalMessage(t);
     }
 
     /** 富文本结构未能按严格规则重建时，将网络成功转换为可见翻译失败。 */
