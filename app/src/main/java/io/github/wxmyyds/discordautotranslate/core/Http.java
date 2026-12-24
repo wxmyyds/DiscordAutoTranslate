@@ -18,10 +18,18 @@ public final class Http {
     public static final class Response {
         public final int status;
         public final String body;
+        @Nullable public final String contentType;
+        @Nullable public final String location;
 
         Response(int status, String body) {
+            this(status, body, null, null);
+        }
+
+        Response(int status, String body, @Nullable String contentType, @Nullable String location) {
             this.status = status;
             this.body = body;
+            this.contentType = contentType;
+            this.location = location;
         }
 
         public boolean isSuccess() {
@@ -32,6 +40,8 @@ public final class Http {
     /** One mutable decoder per request; accept receives UTF-16 characters, never raw bytes. */
     public interface ResponseDecoder {
         String acceptType();
+        /** Called once after the status line when a successful response carries a Content-Type. */
+        default void responseContentType(@Nullable String contentType) {}
         void accept(char value) throws TranslationException;
         boolean isComplete();
         String finish() throws TranslationException;
@@ -219,12 +229,17 @@ public final class Http {
             request.responseReceived(status);
             request.checkCancelled();
             ProjectLog.info("api.http.response httpStatus=" + status);
+            String responseContentType = conn.getHeaderField("Content-Type");
+            String responseLocation = conn.getHeaderField("Location");
             boolean success = status >= 200 && status < 300;
+            if (success) {
+                decoder.responseContentType(responseContentType);
+            }
             InputStream input = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             request.checkCancelled();
             String body = readResponse(input, request, success ? decoder : new RawDecoder());
             request.checkCancelled();
-            return new Response(status, body);
+            return new Response(status, body, responseContentType, responseLocation);
         } catch (TranslationException e) {
             request.checkCancelled();
             if (status != 0 && e.httpStatus() == 0) {

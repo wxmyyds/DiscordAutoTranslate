@@ -25,6 +25,99 @@ public final class GoogleTranslate {
     public static final String WEB_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
+    /** 当前可用的免 Key 网页端客户端标识；{@code gtx} 已持续触发 429 风控。 */
+    public static final String WEB_CLIENT = "dict-chrome-ex";
+    public static final String WEB_ACCEPT = "application/json, text/plain, */*";
+    public static final String WEB_ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8";
+    public static final long WEB_COOLDOWN_INITIAL_MS = 5L * 60L * 1000L;
+    public static final long WEB_COOLDOWN_MAX_MS = 60L * 60L * 1000L;
+
+    /** 进程内保存的风控冷却（5 分钟起指数增长，成功请求后复位）。 */
+    private static final Object WEB_COOLDOWN_LOCK = new Object();
+    private static long webCooldownUntilMs;
+    private static long webCooldownMs = WEB_COOLDOWN_INITIAL_MS;
+
+    private GoogleTranslate() {}
+
+    /** 响应 Content-Type 的媒体类型是否与 {@code expected} 前缀一致（忽略 charset 参数）。 */
+    public static boolean contentTypeMatches(@Nullable String contentType, String expected) {
+        if (contentType == null) {
+            return false;
+        }
+        int semicolon = contentType.indexOf(';');
+        String mediaType = (semicolon < 0 ? contentType : contentType.substring(0, semicolon))
+                .trim().toLowerCase(Locale.ROOT);
+        return !mediaType.isEmpty() && mediaType.startsWith(expected.toLowerCase(Locale.ROOT));
+    }
+
+    /** 进入风控冷却；不重试且不请求 {@code /sorry/} 验证页。返回本次冷却时长（毫秒）。 */
+    public static long enterWebCooldown() {
+        return enterWebCooldownAt(System.currentTimeMillis());
+    }
+
+    static long enterWebCooldownAt(long nowMs) {
+        synchronized (WEB_COOLDOWN_LOCK) {
+            webCooldownUntilMs = nowMs + webCooldownMs;
+            long wait = webCooldownMs;
+            webCooldownMs = Math.min(webCooldownMs * 2L, WEB_COOLDOWN_MAX_MS);
+            return wait;
+        }
+    }
+
+    public static boolean webCooldownActive() {
+        return webCooldownRemainingMs() > 0L;
+    }
+
+    public static long webCooldownRemainingMs() {
+        return webCooldownRemainingAt(System.currentTimeMillis());
+    }
+
+    static long webCooldownRemainingAt(long nowMs) {
+        synchronized (WEB_COOLDOWN_LOCK) {
+            return Math.max(0L, webCooldownUntilMs - nowMs);
+        }
+    }
+
+    /** 清除冷却并复位退避；成功响应、配置恢复与测试清理共用。 */
+    public static void resetWebCooldown() {
+        synchronized (WEB_COOLDOWN_LOCK) {
+            webCooldownUntilMs = 0L;
+            webCooldownMs = WEB_COOLDOWN_INITIAL_MS;
+        }
+    }
+
+    /** 3xx 重定向到 Google 风控或验证页时返回 true。 */
+    public static boolean isRiskRedirect(int status, @Nullable String location) {
+        if (status < 300 || status >= 400 || location == null) {
+            return false;
+        }
+        String lower = location.toLowerCase(Locale.ROOT);
+        return lower.contains("/sorry/") || lower.contains("google.com/sorry")
+                || lower.contains("/captcha");
+    }
+
+    /** 响应正文是否为 Google 风控/验证页（含 HTTP 200 伪装 HTML）。 */
+    public static boolean isRiskBody(@Nullable String body) {
+        if (body == null) {
+            return false;
+        }
+        String trimmed = body.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (!lower.contains("<html") && !lower.contains("<!doctype html")
+                && !lower.contains("<title")) {
+            return false;
+        }
+        return lower.contains("/sorry/")
+                || lower.contains("unusual traffic")
+                || lower.contains("异常流量")
+                || lower.contains("<title>sorry")
+                || lower.contains("sorry...")
+                || lower.contains("captcha");
+    }
+
     /**
      * 仅作用于 Google 传统翻译请求/响应层的内部标记编解码：
      * Google 会把英文单词 {@code keep} 翻译成「保持」（如 {@code <keep8/>} → {@code <保持8/>}），
@@ -32,8 +125,6 @@ public final class GoogleTranslate {
      */
     private static final Pattern KEEP_MARKER = Pattern.compile("<keep([1-9][0-9]*)/>");
     private static final Pattern GOOGLE_KEEP_MARKER = Pattern.compile("<k([1-9][0-9]*)/>");
-
-    private GoogleTranslate() {}
 
     static String encodeMarkers(String text) {
         return KEEP_MARKER.matcher(text).replaceAll("<k$1/>");
@@ -90,7 +181,8 @@ public final class GoogleTranslate {
             throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
         }
         String tl = targetLanguageCode(targetLang);
-        return "client=gtx&sl=auto&tl=" + encode(tl) + "&dt=t&q=" + encode(encodeMarkers(text));
+        return "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
+                + "&dt=t&dt=rm&q=" + encode(encodeMarkers(text));
     }
 
     /** 构造 Google Cloud Translation v2 JSON 请求体（省略 source 即自动检测）。 */
@@ -122,12 +214,12 @@ public final class GoogleTranslate {
 
     /** 创建 Google 网页端响应解码器（拼接外层数组第 0 项中的每段译文）。 */
     public static Http.ResponseDecoder createWebDecoder() {
-        return new BufferDecoder(GoogleTranslate::extractWebText);
+        return new BufferDecoder(GoogleTranslate::extractWebText, true);
     }
 
     /** 创建 Google Cloud Translation v2 响应解码器。 */
     public static Http.ResponseDecoder createApiDecoder() {
-        return new BufferDecoder(GoogleTranslate::extractApiText);
+        return new BufferDecoder(GoogleTranslate::extractApiText, false);
     }
 
     /** 解析 {@code translate_a/single} 返回的嵌套数组：{@code [[["译文","原文",...], ...], ...]}。 */
@@ -216,14 +308,21 @@ public final class GoogleTranslate {
 
     private static final class BufferDecoder implements Http.ResponseDecoder {
         private final Extractor extractor;
+        private final boolean web;
         private final StringBuilder body = new StringBuilder();
+        private boolean risk;
+        @Nullable private String contentType;
 
-        BufferDecoder(Extractor extractor) {
+        BufferDecoder(Extractor extractor, boolean web) {
             this.extractor = extractor;
+            this.web = web;
         }
 
         @Override public String acceptType() { return "application/json"; }
-        @Override public boolean isComplete() { return false; }
+        @Override public void responseContentType(@Nullable String contentType) {
+            this.contentType = contentType;
+        }
+        @Override public boolean isComplete() { return risk; }
 
         @Override
         public void accept(char value) throws TranslationException {
@@ -231,11 +330,29 @@ public final class GoogleTranslate {
                 throw parseError("Google 翻译响应超出大小限制");
             }
             body.append(value);
+            if (web && !risk && (body.length() & 0xff) == 0
+                    && isRiskBody(body.toString())) {
+                risk = true;
+            }
         }
 
         @Override
         public String finish() throws TranslationException {
-            return extractor.extract(body.toString());
+            String text = body.toString();
+            if (web && (risk || isRiskBody(text))) {
+                enterWebCooldown();
+                throw new TranslationException(TranslationException.Kind.RATE_LIMIT,
+                        TranslationException.Reason.RATE_LIMITED,
+                        "Google 网页翻译响应为风控验证页", 0, null);
+            }
+            if (web && contentType != null
+                    && !contentTypeMatches(contentType, "application/json")) {
+                enterWebCooldown();
+                throw new TranslationException(TranslationException.Kind.RATE_LIMIT,
+                        TranslationException.Reason.RATE_LIMITED,
+                        "Google 网页翻译响应 Content-Type 异常：" + contentType, 0, null);
+            }
+            return extractor.extract(text);
         }
     }
 }

@@ -37,6 +37,11 @@ public class HttpRequestTest {
             this.input = input;
         }
 
+        @Override public String getHeaderField(String name) {
+            if ("Content-Type".equalsIgnoreCase(name)) return "application/json; charset=utf-8";
+            return null;
+        }
+
         @Override public void connect() { }
         @Override public boolean usingProxy() { return false; }
         @Override public void disconnect() { disconnected = true; }

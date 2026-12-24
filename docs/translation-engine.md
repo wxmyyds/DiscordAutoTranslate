@@ -15,6 +15,8 @@
 | `openai-compatible`（默认） | `/chat/completions` | JSON `choices.0.message.content` 或 SSE delta |
 | `openai-responses` | `/responses` | JSON message/output_text 或 SSE response.output_text.delta |
 | `anthropic-messages` | `/messages` | JSON text 块或 SSE；请求 `max_tokens=8192` |
+| `google-web` | 内置 `translate.googleapis.com/translate_a/single` | 免 Key 表单 POST，`client=dict-chrome-ex`、`sl=auto`、`dt=t&dt=rm`；返回 JSON 数组 |
+| `google-api` | 内置 `translation.googleapis.com/language/translate/v2` | API Key JSON POST，返回 `data.translations` |
 
 请求按所选协议构造，使用系统 `org.json` 和 `HttpURLConnection`。配置校验解析一次额外请求头，实际请求复用并追加协议认证头。默认提示词按目标语言生成；自定义提示词不随目标语言改写。协议层去除提示词首尾空白后，统一附加行段及保留标记规则。
 
@@ -27,6 +29,8 @@ Chat 与 Anthropic SSE 必须收到各自结束事件，但不强制出现停止
 Responses 按 `output_index`、`content_index` 和 `item_id` 收集文本增量，校验递增事件序号，并逐段核对完成响应；按 output/content 顺序拼接全部 `message/output_text`，跳过 reasoning、工具等非 message output 项，拒绝 message 内容中的 refusal、流式 refusal 事件、failed、incomplete 和完成文本不一致。流式和非流式共用同一个完成文本提取操作，不用 `.done` 快照重复追加或补齐缺失增量。事件格式参见 [OpenAI 流式响应文档](https://developers.openai.com/api/docs/guides/streaming-responses)。
 
 HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单位，UTF-8 严格校验，禁止跟随重定向。非 2xx 读取有界 body 后按 HTTP 状态分类；正文保留给设置页测试结果，并在项目日志启用时原样记录。引擎在配置校验和构造请求体前登记 `Http.Request`，取消与连接 attach 原子协调，finally 才释放；实际 worker 是否退出由生命周期另行确认。
+
+Google 网页翻译不跟随 3xx，也不请求验证页：3xx `Location` 指向 `/sorry/`、HTTP 429、2xx 正文为 sorry/captcha 页面，或成功响应 `Content-Type` 不是 `application/json`，均归为 `RATE_LIMIT / RATE_LIMITED` 并进入进程内冷却。冷却从 5 分钟开始按次翻倍，上限 60 分钟；冷却期间不再发起请求，成功响应后复位。该接口无服务端 `Set-Cookie`，未实现 Cookie 持久化。
 
 ## 调度、缓存与错误
 
@@ -85,7 +89,7 @@ HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单
 | `NETWORK_FAILURE` | 检查网络、DNS、TLS、VPN 或代理，然后手动重试 |
 | `REQUEST_TIMEOUT` | 连接或等待数据超时；检查服务可用性，增大超时后重试，与模型停止和译文校验失败不同 |
 | `HTTP_ERROR` | 400：请求参数；401：认证；403：权限；404：端点或模型不存在（检查基础 URL 和协议）；5xx：服务异常；其余状态检查供应商文档 |
-| `RATE_LIMITED` | 非 2xx 正文读取完成后，HTTP 429 统一归为 `RATE_LIMIT / RATE_LIMITED`；稍后重试、降低并发并检查配额 |
+| `RATE_LIMITED` | 非 2xx 正文读取完成后，HTTP 429 统一归为 `RATE_LIMIT / RATE_LIMITED`；Google 网页翻译的 `/sorry/` 重定向、captcha 正文与非 JSON `Content-Type` 同样归入该码并冷却；稍后重试、降低并发并检查配额 |
 | `RESPONSE_INVALID` | 协议或格式不匹配；流式必须对应 SSE，非流式对应 JSON，不自动切换模式；检查基础路径是否重复包含端点 |
 | `RESPONSE_INCOMPLETE` | 响应截断或缺少 SSE 完成事件；检查服务和代理以及 SSE/JSON 支持，不接受部分结果 |
 | `GENERATION_STOPPED` | 非正常停止原因，或 Responses 生成失败/未完成；检查模型输出限制和提示词，增加网络超时不能修复。拒绝/工具字段等一般协议错误归 `RESPONSE_INVALID`，非正常停止原因才归此码 |

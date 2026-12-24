@@ -6,12 +6,14 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
 import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -38,6 +40,8 @@ public class JsonApiEngineTest {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         int status = 200;
         boolean disconnected;
+        String contentType = "application/json; charset=utf-8";
+        String location;
 
         FakeConnection(String response) throws Exception {
             this(new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8)));
@@ -50,6 +54,11 @@ public class JsonApiEngineTest {
         @Override public boolean usingProxy() { return false; }
         @Override public void disconnect() { disconnected = true; }
         @Override public int getResponseCode() { return status; }
+        @Override public String getHeaderField(String name) {
+            if ("Content-Type".equalsIgnoreCase(name)) return contentType;
+            if ("Location".equalsIgnoreCase(name)) return location;
+            return null;
+        }
         @Override public InputStream getInputStream() { return input; }
         @Override public InputStream getErrorStream() { return input; }
         @Override public OutputStream getOutputStream() { return output; }
@@ -803,16 +812,23 @@ public class JsonApiEngineTest {
         }
     }
 
+    @After
+    public void resetGoogleWebCooldown() {
+        GoogleTranslate.resetWebCooldown();
+    }
+
     @Test
     public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
         AtomicReference<String> contentType = new AtomicReference<>();
         AtomicReference<String> userAgent = new AtomicReference<>();
+        AtomicReference<String> acceptLanguage = new AtomicReference<>();
         FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
             @Override public void setRequestProperty(String key, String value) {
                 super.setRequestProperty(key, value);
                 if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
                 if ("User-Agent".equalsIgnoreCase(key)) userAgent.set(value);
+                if ("Accept-Language".equalsIgnoreCase(key)) acceptLanguage.set(value);
             }
         };
         Config.Snapshot cfg = Config.read(new MemoryPrefs()
@@ -827,10 +843,88 @@ public class JsonApiEngineTest {
         assertEquals("你好世界", result);
         assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
         assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
-        assertEquals(io.github.wxmyyds.discordautotranslate.core.GoogleTranslate.WEB_USER_AGENT,
-                userAgent.get());
+        assertEquals(GoogleTranslate.WEB_USER_AGENT, userAgent.get());
+        assertEquals(GoogleTranslate.WEB_ACCEPT_LANGUAGE, acceptLanguage.get());
         String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
-        assertEquals("client=gtx&sl=auto&tl=zh-CN&dt=t&q=Hello+world", sent);
+        assertEquals("client=dict-chrome-ex&sl=auto&tl=zh-CN&dt=t&dt=rm&q=Hello+world", sent);
+    }
+
+    @Test
+    public void googleWebRedirectToSorryIsRateLimitAndStartsCooldownWithoutRetry() throws Exception {
+        AtomicInteger opens = new AtomicInteger();
+        FakeConnection connection = new FakeConnection("<html>moved</html>");
+        connection.status = 302;
+        connection.location = "https://www.google.com/sorry/index?continue=https://translate.googleapis.com/";
+        connection.contentType = "text/html; charset=UTF-8";
+        JsonApiEngine engine = new JsonApiEngine(googleWebConfig(), http(url -> {
+            opens.incrementAndGet();
+            return connection;
+        }));
+
+        assertRateLimited(engine, 302);
+        assertEquals(1, opens.get());
+        assertTrue(GoogleTranslate.webCooldownActive());
+        assertTrue(connection.disconnected);
+
+        assertRateLimited(engine, 0);
+        assertEquals(1, opens.get());
+    }
+
+    @Test
+    public void googleWeb429StartsCooldownAnd200CaptchaHtmlIsAlsoRateLimit() throws Exception {
+        FakeConnection tooMany = new FakeConnection("<html>blocked</html>");
+        tooMany.status = 429;
+        tooMany.contentType = "text/html; charset=UTF-8";
+        JsonApiEngine limited = new JsonApiEngine(googleWebConfig(),
+                http(url -> tooMany));
+        assertRateLimited(limited, 429);
+        assertTrue(GoogleTranslate.webCooldownActive());
+
+        GoogleTranslate.resetWebCooldown();
+        FakeConnection captcha = new FakeConnection(
+                "<!DOCTYPE html><html><head><title>Sorry...</title></head>"
+                        + "<body>Our systems have detected unusual traffic from your computer network.</body></html>");
+        captcha.contentType = "text/html; charset=UTF-8";
+        JsonApiEngine disguised = new JsonApiEngine(googleWebConfig(),
+                http(url -> captcha));
+        assertRateLimited(disguised, 200);
+        assertTrue(GoogleTranslate.webCooldownActive());
+
+        GoogleTranslate.resetWebCooldown();
+        FakeConnection jsonTypeCaptcha = new FakeConnection(
+                "<html><body>Our systems have detected unusual traffic from your computer network.</body></html>");
+        jsonTypeCaptcha.contentType = "application/json; charset=utf-8";
+        JsonApiEngine headerDisguised = new JsonApiEngine(googleWebConfig(),
+                http(url -> jsonTypeCaptcha));
+        assertRateLimited(headerDisguised, 200);
+        assertTrue(GoogleTranslate.webCooldownActive());
+
+        GoogleTranslate.resetWebCooldown();
+        FakeConnection htmlTypeJson = new FakeConnection("[[[\"你好世界\",\"Hello world\"]]],null,\"en\"]");
+        htmlTypeJson.contentType = "text/html; charset=UTF-8";
+        JsonApiEngine htmlDisguised = new JsonApiEngine(googleWebConfig(),
+                http(url -> htmlTypeJson));
+        assertRateLimited(htmlDisguised, 200);
+        assertTrue(GoogleTranslate.webCooldownActive());
+    }
+
+    private static Config.Snapshot googleWebConfig() {
+        return Config.read(new MemoryPrefs()
+                .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB)
+                .put(Config.KEY_TARGET_LANG, "简体中文"));
+    }
+
+    private static void assertRateLimited(JsonApiEngine engine, int expectedStatus) {
+        try {
+            engine.translate("Hello world");
+            fail("Expected Google web rate limit");
+        } catch (Exception failure) {
+            assertTrue(String.valueOf(failure), failure instanceof TranslationException);
+            TranslationException error = (TranslationException) failure;
+            assertEquals(TranslationException.Kind.RATE_LIMIT, error.kind());
+            assertEquals(TranslationException.Reason.RATE_LIMITED, error.reason());
+            assertEquals(expectedStatus, error.httpStatus());
+        }
     }
 
     @Test

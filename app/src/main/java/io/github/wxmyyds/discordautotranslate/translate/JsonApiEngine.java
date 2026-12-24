@@ -112,10 +112,19 @@ public final class JsonApiEngine implements Scheduler.Engine {
     /** Sends exactly once and retains the decoded response status for post-request validation. */
     private Http.Response requestOnce(String text, Http.Request request, Http.Headers headers)
             throws Exception {
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)
+                && GoogleTranslate.webCooldownActive()) {
+            long wait = Math.max(1L, GoogleTranslate.webCooldownRemainingMs() / 1000L);
+            throw new TranslationException(TranslationException.Kind.RATE_LIMIT,
+                    TranslationException.Reason.RATE_LIMITED,
+                    "Google 网页翻译处于风控冷却期，约 " + wait + " 秒后可重试", 0, null);
+        }
         final Http.Response resp;
         if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
             String form = GoogleTranslate.webFormBody(text, cfg.targetLang);
             headers.add("User-Agent", GoogleTranslate.WEB_USER_AGENT);
+            headers.add("Accept", GoogleTranslate.WEB_ACCEPT);
+            headers.add("Accept-Language", GoogleTranslate.WEB_ACCEPT_LANGUAGE);
             request.checkCancelled();
             resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, form, headers, request,
                     GoogleTranslate.createWebDecoder());
@@ -147,6 +156,9 @@ public final class JsonApiEngine implements Scheduler.Engine {
         }
 
         // Successful HTTP bodies have already passed the selected protocol decoder.
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            GoogleTranslate.resetWebCooldown();
+        }
         return resp;
     }
 
@@ -240,6 +252,18 @@ public final class JsonApiEngine implements Scheduler.Engine {
         int status = resp.status;
         if (resp.body != null && !resp.body.isEmpty()) {
             ProjectLog.warn("api.upstream.error httpStatus=" + status + " body=" + resp.body);
+        }
+        if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
+            boolean risk = status == 429
+                    || GoogleTranslate.isRiskRedirect(status, resp.location)
+                    || GoogleTranslate.isRiskBody(resp.body);
+            if (risk) {
+                GoogleTranslate.enterWebCooldown();
+                return new UpstreamHttpException(TranslationException.Kind.RATE_LIMIT,
+                        TranslationException.Reason.RATE_LIMITED,
+                        "Google 网页翻译触发风控，请稍后再试", status,
+                        resp.body == null ? "" : resp.body);
+            }
         }
         TranslationException.Kind kind = status == 429
                 ? TranslationException.Kind.RATE_LIMIT : TranslationException.Kind.HTTP;
