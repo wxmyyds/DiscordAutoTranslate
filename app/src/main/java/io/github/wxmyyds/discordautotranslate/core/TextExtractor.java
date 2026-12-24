@@ -199,7 +199,8 @@ public final class TextExtractor {
      * 精确落回样式节点，实测斜体/加粗不再丢失）。块级容器（段落/
      * 标题/引用）不在此列；其文本按捕获的源换行与段落边界对齐。
      * 已确认标题 occurrence 切换由 ContentTree 归一化为逻辑块分隔；
-     * 其他容器名称本身不证明相邻文本之间存在换行。
+     * 其他容器名称本身不证明相邻文本之间存在换行。ContentTree 也为没有源换行、
+     * 锚点或既有范围分隔的相邻普通文本槽启用同一范围标记，避免猜测译文切分。
      */
     public static boolean isMarkedTextContainer(@Nullable String simpleName) {
         if (simpleName == null) {

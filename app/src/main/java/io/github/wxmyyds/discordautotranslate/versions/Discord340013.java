@@ -206,6 +206,19 @@ final class Discord340013 extends DiscordVersion {
                                         .put("preview", 11140)
                                         .put("beginning", 11499)
                                         .put("header", 10076)
+                                        .put("shared", 10084))
+                                .put("dc3ee5cf2fb9cce8a42b7f653406f4ca0c9951c7", new JSONObject()
+                                        .put("markup", 4122)
+                                        .put("react", 31)
+                                        .put("native", 27)
+                                        .put("jsx", 33)
+                                        .put("channels", 1348)
+                                        .put("post", 11116)
+                                        .put("gridHeader", 11118)
+                                        .put("listBody", 11139)
+                                        .put("preview", 11140)
+                                        .put("beginning", 11499)
+                                        .put("header", 10076)
                                         .put("shared", 10084))));
         d.hook("forum.file",
                 method("com.facebook.react.bridge.JSBundleLoader$Companion$createFileLoader$1", "loadScript", false, "java.lang.String",

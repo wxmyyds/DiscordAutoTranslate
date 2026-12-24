@@ -549,7 +549,7 @@ public class ContentNodesTest {
         MissingTextConstructor.TextContentNode last =
                 new MissingTextConstructor.TextContentNode("last", true);
 
-        assertNull(ContentPlanTestSupport.replace(list(first, last), "第一\n最后"));
+        assertNull(ContentPlanTestSupport.replace(list(first, last), "第一<x1>最后</x1>"));
         assertEquals("first", first.getContent());
         assertEquals("last", last.getContent());
     }
