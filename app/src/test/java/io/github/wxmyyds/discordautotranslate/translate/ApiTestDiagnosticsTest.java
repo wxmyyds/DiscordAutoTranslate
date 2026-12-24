@@ -666,7 +666,12 @@ public class ApiTestDiagnosticsTest {
             if (Modifier.isStatic(field.getModifiers())) continue;
             assertTrue(Modifier.isFinal(field.getModifiers()));
             field.setAccessible(true);
-            Object value = field.get(result.failure);
+            Object value;
+            try {
+                value = field.get(result.failure);
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
             assertFalse(value instanceof Throwable);
             assertTrue(value == null || value instanceof String);
             fields.add(field.getName());
