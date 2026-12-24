@@ -267,7 +267,7 @@ public class HttpRequestTest {
             post(new Http(1000, url -> huge), new Http.Request(), CHAT, true);
             fail("Expected bounded SSE line");
         } catch (TranslationException e) {
-            assertTrue(e.getMessage().contains("SSE response exceeds"));
+            assertEquals("HTTP response exceeds 1 MiB byte limit", e.getMessage());
         }
         assertEquals(Http.MAX_RESPONSE_BYTES + 1, reads.get());
         InputStream exact = new InputStream() {

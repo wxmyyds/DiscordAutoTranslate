@@ -300,13 +300,13 @@ public class ApiTestDiagnosticsTest {
                         "响应不是完整合法 JSON");
                 for (Object value : new Object[]{42, true, new JSONObject(), new org.json.JSONArray()}) {
                     assertResponseFailure(protocol, streaming, badTextType(protocol, streaming, value),
-                            "的值不是字符串");
+                            badTextTypeMessage(protocol, streaming, value));
                 }
                 // Chat SSE null content is explicitly optional, unlike required JSON/text fields.
                 if (!streaming || !CHAT.equals(protocol)) {
                     assertResponseFailure(protocol, streaming,
                             badTextType(protocol, streaming, JSONObject.NULL),
-                            "的值不是字符串");
+                            badTextTypeMessage(protocol, streaming, JSONObject.NULL));
                 }
                 assertResponseFailure(protocol, streaming, response(protocol, !streaming, PRIVATE_BODY),
                         streaming ? incompleteMessage(protocol) : "响应不是完整合法 JSON");
