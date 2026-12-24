@@ -28,7 +28,7 @@ Chat 与 Anthropic SSE 必须收到各自结束事件，但不强制出现停止
 
 Responses 按 `output_index`、`content_index` 和 `item_id` 收集文本增量，校验递增事件序号，并逐段核对完成响应；按 output/content 顺序拼接全部 `message/output_text`，跳过 reasoning、工具等非 message output 项，拒绝 message 内容中的 refusal、流式 refusal 事件、failed、incomplete 和完成文本不一致。流式和非流式共用同一个完成文本提取操作，不用 `.done` 快照重复追加或补齐缺失增量。事件格式参见 [OpenAI 流式响应文档](https://developers.openai.com/api/docs/guides/streaming-responses)。
 
-HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单位，UTF-8 严格校验，禁止跟随重定向。非 2xx 读取有界 body 后作为 `HTTP <状态码>` 失败；正文保留给设置页测试结果，并在项目日志启用时原样记录。引擎在配置校验和构造请求体前登记 `Http.Request`，取消与连接 attach 原子协调，finally 才释放；实际 worker 是否退出由生命周期另行确认。
+HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单位，UTF-8 严格校验，禁止跟随重定向。`Http` 共享独立的 `CookieStore`（不触碰全局 `CookieHandler`）：请求按域名/路径/Secure 规则自动附加匹配的 `Cookie`（不覆盖显式传入的 `Cookie` 头），响应收到 `Set-Cookie` 后自动更新内存并将带有效期的持久化 Cookie 原子写入本进程私有目录 `filesDir/dat_cookies.json`（宿主与设置页各自独立）。非 2xx 读取有界 body 后作为 `HTTP <状态码>` 失败；正文保留给设置页测试结果，并在项目日志启用时原样记录。引擎在配置校验和构造请求体前登记 `Http.Request`，取消与连接 attach 原子协调，finally 才释放；实际 worker 是否退出由生命周期另行确认。
 
 ## 调度、缓存与错误
 

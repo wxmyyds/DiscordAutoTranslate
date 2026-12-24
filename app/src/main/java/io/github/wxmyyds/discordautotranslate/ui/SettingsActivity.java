@@ -30,6 +30,7 @@ import androidx.annotation.Nullable;
 
 import io.github.wxmyyds.discordautotranslate.R;
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.CookieStore;
 import io.github.wxmyyds.discordautotranslate.core.TranslationScope;
 import io.github.wxmyyds.discordautotranslate.core.ConfigurationSync;
 import io.github.wxmyyds.discordautotranslate.core.Protocols;
@@ -183,6 +184,7 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
         chineseUi = isChineseSystemLanguage();
         setTitle(R.string.module_name);
         setContentView(buildContentView());
+        CookieStore.shared().attachFile(new java.io.File(getFilesDir(), "dat_cookies.json"));
         prefs = getSharedPreferences(LOCAL_PREFS_NAME, MODE_PRIVATE);
         installDirtyTracking();
         restoreDraft(savedInstanceState);
