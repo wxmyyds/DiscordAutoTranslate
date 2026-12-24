@@ -25,9 +25,8 @@ public class GoogleTranslateTest {
         for (String invalid : new String[]{null, "", "   ", "Klingon Language"}) {
             try {
                 GoogleTranslate.targetLanguageCode(invalid);
-                fail("Expected CONFIG error for: " + invalid);
+                fail("Expected config error for: " + invalid);
             } catch (TranslationException expected) {
-                assertEquals(TranslationException.Kind.CONFIG, expected.kind());
             }
         }
     }
@@ -61,91 +60,7 @@ public class GoogleTranslateTest {
                 GoogleTranslate.extractWebText(bad);
                 fail("Expected parse failure for: " + bad);
             } catch (TranslationException expected) {
-                assertEquals(TranslationException.Kind.PARSE, expected.kind());
             }
-        }
-    }
-
-    @Test
-    public void webRiskDetectionCoversRedirectsCaptchaPagesAndContentTypes() {
-        assertTrue(GoogleTranslate.isRiskRedirect(302,
-                "https://www.google.com/sorry/index?continue=https://translate.googleapis.com/"));
-        assertTrue(GoogleTranslate.isRiskRedirect(303,
-                "https://www.google.com/sorry/index?continue=x"));
-        assertFalse(GoogleTranslate.isRiskRedirect(302, "https://translate.googleapis.com/other"));
-        assertFalse(GoogleTranslate.isRiskRedirect(200, "https://www.google.com/sorry/index"));
-        assertFalse(GoogleTranslate.isRiskRedirect(302, null));
-
-        String captcha = "<!DOCTYPE html><html><head><title>Sorry...</title></head>"
-                + "<body><p>Our systems have detected unusual traffic from your computer network.</p>"
-                + "</body></html>";
-        assertTrue(GoogleTranslate.isRiskBody(captcha));
-        assertTrue(GoogleTranslate.isRiskBody("<html><body>我们的系统检测到您的计算机网络中存在异常流量</body></html>"));
-        assertFalse(GoogleTranslate.isRiskBody("[[[\"你好\",\"Hello\"]]]"));
-        assertFalse(GoogleTranslate.isRiskBody("<keep1/>"));
-        assertFalse(GoogleTranslate.isRiskBody(null));
-
-        assertTrue(GoogleTranslate.contentTypeMatches("application/json; charset=utf-8", "application/json"));
-        assertTrue(GoogleTranslate.contentTypeMatches("APPLICATION/JSON", "application/json"));
-        assertFalse(GoogleTranslate.contentTypeMatches("text/html; charset=utf-8", "application/json"));
-        assertFalse(GoogleTranslate.contentTypeMatches(null, "application/json"));
-    }
-
-    @Test
-    public void webDecoderRejectsHtmlContentTypeWithValidJsonBody() throws Exception {
-        GoogleTranslate.resetWebCooldown();
-        try {
-            Http.ResponseDecoder htmlType = GoogleTranslate.createWebDecoder();
-            htmlType.responseContentType("text/html; charset=UTF-8");
-            for (char c : "[[[\"你好\",\"Hello\"]]]".toCharArray()) {
-                htmlType.accept(c);
-            }
-            try {
-                htmlType.finish();
-                fail("Expected RATE_LIMIT for HTML Content-Type");
-            } catch (TranslationException expected) {
-                assertEquals(TranslationException.Kind.RATE_LIMIT, expected.kind());
-                assertEquals(TranslationException.Reason.RATE_LIMITED, expected.reason());
-            }
-            assertTrue(GoogleTranslate.webCooldownActive());
-
-            GoogleTranslate.resetWebCooldown();
-            Http.ResponseDecoder jsonType = GoogleTranslate.createWebDecoder();
-            jsonType.responseContentType("application/json; charset=utf-8");
-            for (char c : "[[[\"你好\",\"Hello\"]]]".toCharArray()) {
-                jsonType.accept(c);
-            }
-            assertEquals("你好", jsonType.finish());
-        } finally {
-            GoogleTranslate.resetWebCooldown();
-        }
-    }
-
-    @Test
-    public void webCooldownStartsAtFiveMinutesAndGrowsExponentially() {
-        GoogleTranslate.resetWebCooldown();
-        try {
-            long first = GoogleTranslate.enterWebCooldownAt(1_000_000L);
-            assertEquals(5L * 60L * 1000L, first);
-            assertEquals(first, GoogleTranslate.webCooldownRemainingAt(1_000_000L));
-            assertTrue(GoogleTranslate.webCooldownRemainingAt(1_000_000L + first - 1) > 0L);
-            assertEquals(0L, GoogleTranslate.webCooldownRemainingAt(1_000_000L + first));
-
-            long second = GoogleTranslate.enterWebCooldownAt(1_000_000L + first);
-            assertEquals(10L * 60L * 1000L, second);
-            long third = GoogleTranslate.enterWebCooldownAt(1_000_000L + first + second);
-            assertEquals(20L * 60L * 1000L, third);
-
-            for (int i = 0; i < 10; i++) {
-                GoogleTranslate.enterWebCooldownAt(9_000_000_000L + i * 3_600_000L);
-            }
-            assertEquals(60L * 60L * 1000L, GoogleTranslate.enterWebCooldownAt(99_000_000_000L));
-
-            GoogleTranslate.resetWebCooldown();
-            assertEquals(0L, GoogleTranslate.webCooldownRemainingAt(1_000_000L));
-            assertEquals(5L * 60L * 1000L, GoogleTranslate.enterWebCooldownAt(1_000_000L));
-        } finally {
-            GoogleTranslate.resetWebCooldown();
         }
     }
 
@@ -169,9 +84,8 @@ public class GoogleTranslateTest {
         for (String empty : new String[]{null, "", "   "}) {
             try {
                 GoogleTranslate.apiEndpoint(empty);
-                fail("Expected CONFIG error for empty key");
+                fail("Expected config error for empty key");
             } catch (TranslationException expected) {
-                assertEquals(TranslationException.Kind.CONFIG, expected.kind());
             }
         }
         for (String bad : new String[]{"[]", "{}", "{\"data\":{}}",
@@ -180,7 +94,6 @@ public class GoogleTranslateTest {
                 GoogleTranslate.extractApiText(bad);
                 fail("Expected parse failure for: " + bad);
             } catch (TranslationException expected) {
-                assertEquals(TranslationException.Kind.PARSE, expected.kind());
             }
         }
     }

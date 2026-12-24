@@ -23,8 +23,7 @@ public final class SseReader {
     /** A CR itself ends a line; a following LF is swallowed without creating another line. */
     public void accept(char value) throws TranslationException {
         if (++chars > MAX_RESPONSE_CHARS) {
-            throw new TranslationException(TranslationException.Kind.PARSE,
-                    "SSE response exceeds 1 MiB character limit");
+            throw new TranslationException("SSE response exceeds 1 MiB character limit");
         }
         if (chars == 1 && value == '\ufeff') {
             return;

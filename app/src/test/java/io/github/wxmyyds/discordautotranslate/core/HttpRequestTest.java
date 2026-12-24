@@ -37,11 +37,6 @@ public class HttpRequestTest {
             this.input = input;
         }
 
-        @Override public String getHeaderField(String name) {
-            if ("Content-Type".equalsIgnoreCase(name)) return "application/json; charset=utf-8";
-            return null;
-        }
-
         @Override public void connect() { }
         @Override public boolean usingProxy() { return false; }
         @Override public void disconnect() { disconnected = true; }
@@ -69,7 +64,7 @@ public class HttpRequestTest {
             action.run();
             fail("Expected cancellation");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CANCELLED, e.kind());
+            assertEquals("任务已取消", e.getMessage());
         }
     }
 
@@ -209,8 +204,7 @@ public class HttpRequestTest {
             worker.join(5000);
             assertFalse(worker.isAlive());
             assertTrue(failure.get() instanceof TranslationException);
-            assertEquals(TranslationException.Kind.CANCELLED,
-                    ((TranslationException) failure.get()).kind());
+            assertEquals("任务已取消", ((TranslationException) failure.get()).getMessage());
         } finally {
             request.cancel();
             worker.interrupt();
@@ -256,7 +250,6 @@ public class HttpRequestTest {
                     post(new Http(1000, url -> connection), new Http.Request(), CHAT, streaming);
                     fail("Expected response byte limit");
                 } catch (TranslationException e) {
-                    assertEquals(TranslationException.Kind.PARSE, e.kind());
                     assertTrue(e.getMessage().contains("byte limit"));
                 }
                 assertEquals(Http.MAX_RESPONSE_BYTES + 1, reads.get());
@@ -274,7 +267,7 @@ public class HttpRequestTest {
             post(new Http(1000, url -> huge), new Http.Request(), CHAT, true);
             fail("Expected bounded SSE line");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertTrue(e.getMessage().contains("SSE response exceeds"));
         }
         assertEquals(Http.MAX_RESPONSE_BYTES + 1, reads.get());
         InputStream exact = new InputStream() {
@@ -297,27 +290,27 @@ public class HttpRequestTest {
                 post(new Http(1000, url -> connection), new Http.Request(), CHAT, false);
                 fail("Expected invalid UTF-8");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.PARSE, e.kind());
                 assertTrue(e.getMessage().contains("UTF-8"));
             }
         }
     }
 
     @Test
-    public void parseAndTimeoutClassificationArePreserved() throws Exception {
+    public void parseAndTimeoutFailuresPreserveTransportErrors() throws Exception {
         FakeConnection invalid = new FakeConnection(bytes("data: not-json\n\n"));
         try {
             post(new Http(1000, url -> invalid), new Http.Request(), CHAT, true);
             fail("Expected parse failure");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertTrue(e.getMessage().contains("JSON"));
         }
         Http timeout = new Http(1000, url -> { throw new SocketTimeoutException("timeout"); });
         try {
             post(timeout, new Http.Request(), CHAT, true);
             fail("Expected timeout");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.TIMEOUT, e.kind());
+            assertEquals("请求超时（1000ms）", e.getMessage());
+            assertTrue(e.getCause() instanceof SocketTimeoutException);
         }
     }
 }

@@ -321,12 +321,10 @@ public final class Scheduler {
         }
         for (Runnable result : rejectedResults) result.run();
         for (Task obsolete : obsoletePending) {
-            postResult(obsolete, null, new TranslationException(
-                    TranslationException.Kind.CANCELLED, "任务已失效"));
+            postResult(obsolete, null, new TranslationException("任务已失效"));
         }
         if (queueFull) {
-            postResult(task, null, new TranslationException(
-                    TranslationException.Kind.UNKNOWN, "翻译等待队列已满（512）"));
+            postResult(task, null, new TranslationException("翻译等待队列已满（512）"));
         }
     }
 
@@ -345,7 +343,7 @@ public final class Scheduler {
                 activeCount--;
                 activeTasks.remove(task);
                 rejectedResults.add(() -> postResult(task, null, new TranslationException(
-                        TranslationException.Kind.UNKNOWN, "翻译执行器拒绝任务", e)));
+                        "翻译执行器拒绝任务", e)));
             }
         }
     }
@@ -364,15 +362,15 @@ public final class Scheduler {
         List<Runnable> rejectedResults = new ArrayList<>();
         try {
             if (shutdown || Thread.currentThread().isInterrupted()) {
-                throw new TranslationException(TranslationException.Kind.CANCELLED, "任务已取消");
+                throw new TranslationException("任务已取消");
             }
             if (!isStillValid(task)) {
                 // Execution rejection is terminal even if settings/ownership become valid before UI delivery.
                 task.obsolete = true;
-                throw new TranslationException(TranslationException.Kind.CANCELLED, "任务已失效");
+                throw new TranslationException("任务已失效");
             }
             if (shutdown || Thread.currentThread().isInterrupted()) {
-                throw new TranslationException(TranslationException.Kind.CANCELLED, "任务已取消");
+                throw new TranslationException("任务已取消");
             }
             result = task.engine.translate(task.text);
         } catch (Throwable t) {

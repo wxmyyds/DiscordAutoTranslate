@@ -36,6 +36,7 @@ import io.github.wxmyyds.discordautotranslate.core.Protocols;
 import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
 import io.github.wxmyyds.discordautotranslate.core.PreferenceCommit;
 import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
+import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 import io.github.wxmyyds.discordautotranslate.translate.ApiTester;
 
 import java.util.ArrayList;
@@ -1436,16 +1437,14 @@ public class SettingsActivity extends Activity implements XposedServiceConnectio
             showResult(result);
         } else {
             resultText.setText(getString(R.string.status_test_failed_detail,
-                    failure == null ? getString(R.string.unknown_error)
-                            : failure.getClass().getSimpleName()));
+                    TranslationException.originalMessage(failure)));
             updateStatus(getString(R.string.status_test_failed));
         }
     }
 
     /** Future boundary diagnostics remain available even when UI delivery is no longer owned. */
     private static void recordUnexpectedTestFailure(Throwable failure) {
-        ProjectLog.warn("settings test future end status=UNKNOWN_FAILURE exception="
-                + failure.getClass().getSimpleName());
+        ProjectLog.warn("settings test future ended unexpectedly");
     }
 
     private void cancelPendingTest() {

@@ -102,8 +102,7 @@ public final class MessageHooks {
                         } catch (Throwable t) {
                             REPLY_CONVERSION.remove();
                             ProjectLog.warnOnce("message.bind.replyScope",
-                                    "reply conversion scope unavailable errorClass="
-                                            + t.getClass().getSimpleName());
+                                    "reply conversion scope unavailable");
                         }
                         Object result;
                         try {

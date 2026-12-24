@@ -9,7 +9,6 @@ import static org.junit.Assert.assertTrue;
 import io.github.wxmyyds.discordautotranslate.core.Config;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
-import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 
 import org.junit.Test;
 
@@ -52,9 +51,8 @@ public class ApiTesterTest {
         for (ApiTester.Result result : new ApiTester.Result[]{ApiTester.selfCheck(config),
                 ApiTester.newCall(config, ApiTester.TestKind.CONNECTION, "private input").call()}) {
             assertFalse(result.ok);
-            assertEquals(TranslationException.Kind.CONFIG, result.failure.kind);
-            assertEquals(TranslationException.Reason.CONFIG_INVALID, result.failure.reason);
-            assertEquals(0, result.failure.httpStatus);
+            assertEquals("API URL 必须以 http:// 或 https:// 开头", result.failure.message);
+            assertNull(result.failure.upstreamErrorBody);
             assertNull(result.translated);
             assertTrue(result.elapsedMs >= 0);
         }
@@ -66,9 +64,8 @@ public class ApiTesterTest {
                 ApiTester.TestKind.TRANSLATION, " \n\t").call();
         assertFalse(result.ok);
         assertEquals(ApiTester.TestKind.TRANSLATION, result.testKind);
-        assertEquals(TranslationException.Kind.EMPTY, result.failure.kind);
-        assertEquals(TranslationException.Reason.EMPTY_TEXT, result.failure.reason);
-        assertEquals(0, result.failure.httpStatus);
+        assertEquals("原文为空，无需翻译", result.failure.message);
+        assertNull(result.failure.upstreamErrorBody);
         assertNull(result.translated);
         assertTrue(result.elapsedMs >= 0);
     }
@@ -84,7 +81,7 @@ public class ApiTesterTest {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             ApiTester.Result result = executor.submit(call).get(2, TimeUnit.SECONDS);
-            assertCancelled(result, 0);
+            assertCancelled(result);
             assertNull(result.translated);
             assertEquals(0, opens.get());
             assertFalse(Thread.currentThread().isInterrupted());
@@ -122,7 +119,7 @@ public class ApiTesterTest {
             assertTrue(reading.await(2, TimeUnit.SECONDS));
             // Deliberately do not cancel the Future: owner cancellation must disconnect.
             call.cancel();
-            assertCancelled(result.get(2, TimeUnit.SECONDS), 200);
+            assertCancelled(result.get(2, TimeUnit.SECONDS));
             assertTrue(connection.disconnected);
             assertEquals(1, opens.get());
             assertFalse(executor.submit(() -> Thread.currentThread().isInterrupted())
@@ -149,7 +146,7 @@ public class ApiTesterTest {
             assertTrue(opening.await(2, TimeUnit.SECONDS));
             call.cancel();
             releaseOpen.countDown();
-            assertCancelled(result.get(2, TimeUnit.SECONDS), 0);
+            assertCancelled(result.get(2, TimeUnit.SECONDS));
             assertTrue(connection.disconnected);
             assertEquals(0, connection.output.size());
         } finally {
@@ -180,7 +177,7 @@ public class ApiTesterTest {
             ExecutorService executor = Executors.newSingleThreadExecutor();
             try {
                 ApiTester.Result result = executor.submit(call).get(2, TimeUnit.SECONDS);
-                assertCancelled(result, status);
+                assertCancelled(result);
                 assertTrue(cancelling.disconnected);
                 assertFalse(executor.submit(() -> Thread.currentThread().isInterrupted())
                         .get(2, TimeUnit.SECONDS));
@@ -300,14 +297,13 @@ public class ApiTesterTest {
                 ApiTester.TestKind.TRANSLATION, "hello", config);
     }
 
-    private static void assertCancelled(ApiTester.Result result, int status) {
+    private static void assertCancelled(ApiTester.Result result) {
         assertFalse(result.ok);
         assertEquals(ApiTester.TestKind.TRANSLATION, result.testKind);
         assertNull(result.translated);
         assertTrue(result.elapsedMs >= 0);
-        assertEquals(TranslationException.Kind.CANCELLED, result.failure.kind);
-        assertEquals(TranslationException.Reason.CANCELLED, result.failure.reason);
-        assertEquals(status, result.failure.httpStatus);
+        assertEquals("任务已取消", result.failure.message);
+        assertNull(result.failure.upstreamErrorBody);
     }
 
     private static FakeConnection successfulConnection() throws Exception {

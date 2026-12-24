@@ -97,12 +97,11 @@ public final class Protocols {
                                      boolean streaming)
             throws TranslationException {
         if (text == null || text.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+            throw new TranslationException("原文为空，无需翻译");
         }
         if (systemPrompt == null || systemPrompt.trim().isEmpty()
                 || model == null || model.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "模型或系统提示词未配置");
+            throw new TranslationException("模型或系统提示词未配置");
         }
         String wrapped = WRAPPER_OPEN + text + WRAPPER_CLOSE;
         String prompt = systemPrompt.trim() + "\n\n" + WRAPPER_RULE;
@@ -140,13 +139,11 @@ public final class Protocols {
                 body.put("temperature", TEMPERATURE);
                 body.put("stream", streaming);
             } else {
-                throw new TranslationException(TranslationException.Kind.CONFIG,
-                        "不支持的供应商协议");
+                throw new TranslationException("不支持的供应商协议");
             }
             return body.toString();
         } catch (JSONException e) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "构造请求体失败：" + e.getMessage(), e);
+            throw new TranslationException("构造请求体失败：" + e.getMessage(), e);
         }
     }
 
@@ -197,19 +194,13 @@ public final class Protocols {
         if (!Config.PROTOCOL_OPENAI_COMPATIBLE.equals(protocol)
                 && !Config.PROTOCOL_OPENAI_RESPONSES.equals(protocol)
                 && !Config.PROTOCOL_ANTHROPIC_MESSAGES.equals(protocol)) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "不支持的供应商协议");
+            throw new TranslationException("不支持的供应商协议");
         }
         return streaming ? new StreamingDecoder(protocol) : new JsonDecoder(protocol);
     }
 
     private static TranslationException parseError(String message) {
-        return parseError(TranslationException.Reason.RESPONSE_INVALID, message);
-    }
-
-    private static TranslationException parseError(TranslationException.Reason reason,
-                                                   String message) {
-        return new TranslationException(TranslationException.Kind.PARSE, reason, message);
+        return new TranslationException(message);
     }
 
     private static final class JsonDecoder implements Http.ResponseDecoder {
@@ -351,8 +342,7 @@ public final class Protocols {
 
         public String finish() throws TranslationException {
             if (!complete) {
-                throw parseError(TranslationException.Reason.RESPONSE_INCOMPLETE,
-                        "流式响应不完整：未收到结束事件（"
+                throw parseError("流式响应不完整：未收到结束事件（"
                         + (responses != null ? "response.completed"
                                 : anthropic ? "message_stop" : "[DONE]") + "）");
             }
@@ -377,8 +367,7 @@ public final class Protocols {
             }
             sequence = next;
             if ("response.failed".equals(type) || "response.incomplete".equals(type)) {
-                throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                        "Responses 生成失败或不完整");
+                throw parseError("Responses 生成失败或不完整");
             }
             if ("response.refusal.delta".equals(type) || "response.refusal.done".equals(type)) {
                 throw parseError("Responses 拒绝生成译文");
@@ -403,8 +392,7 @@ public final class Protocols {
                 }
                 if (!"completed".equals(
                         JsonPath.requireString(response.opt("status"), "response.status"))) {
-                    throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                            "Responses 结束事件缺少已完成响应");
+                    throw parseError("Responses 结束事件缺少已完成响应");
                 }
                 return extractResponsesText(response, parts);
             }
@@ -453,15 +441,13 @@ public final class Protocols {
     /** JSON requires a terminal reason; SSE calls these only for a reported nonempty reason. */
     private static void requireChatStop(String reason) throws TranslationException {
         if (!"stop".equals(reason)) {
-            throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                    "生成被截断（finish_reason 非正常结束），译文不完整");
+            throw parseError("生成被截断（finish_reason 非正常结束），译文不完整");
         }
     }
 
     private static void requireAnthropicStop(String reason) throws TranslationException {
         if (!"end_turn".equals(reason) && !"stop_sequence".equals(reason)) {
-            throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                    "生成被截断（stop_reason 非正常结束），译文不完整");
+            throw parseError("生成被截断（stop_reason 非正常结束），译文不完整");
         }
     }
 
@@ -515,8 +501,7 @@ public final class Protocols {
         requireAnthropicStop(JsonPath.requireString(json.opt("stop_reason"), "stop_reason"));
         JSONArray content = json.optJSONArray("content");
         if (content == null) {
-            throw new TranslationException(TranslationException.Kind.PARSE,
-                    "Messages 响应缺少 content 数组");
+            throw new TranslationException("Messages 响应缺少 content 数组");
         }
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < content.length(); i++) {
@@ -544,8 +529,7 @@ public final class Protocols {
         if ((status != null && !"completed".equals(status))
                 || (response.has("error") && !response.isNull("error"))
                 || (response.has("incomplete_details") && !response.isNull("incomplete_details"))) {
-            throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                    "Responses 生成失败或不完整");
+            throw parseError("Responses 生成失败或不完整");
         }
         JSONArray output = response.optJSONArray("output");
         if (output == null) {
@@ -562,8 +546,7 @@ public final class Protocols {
             }
             String itemStatus = optionalString(item.opt("status"), "output.status");
             if (itemStatus != null && !"completed".equals(itemStatus)) {
-                throw parseError(TranslationException.Reason.GENERATION_STOPPED,
-                        "Responses 消息未完成");
+                throw parseError("Responses 消息未完成");
             }
             JSONArray content = item.optJSONArray("content");
             if (content == null) throw parseError("Responses message 缺少 content 数组");

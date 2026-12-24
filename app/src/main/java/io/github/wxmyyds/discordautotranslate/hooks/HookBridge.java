@@ -486,12 +486,7 @@ public final class HookBridge {
     void onTranslateResult(TranslationTaskId task, boolean accepted,
                            @Nullable String translated, @Nullable Throwable error) {
         ProjectLog.info("translation result received accepted=" + accepted
-                + " translatedPresent=" + (translated != null && !translated.isEmpty())
-                + " errorClass=" + (error == null ? "none" : error.getClass().getSimpleName())
-                + " errorKind=" + (error instanceof TranslationException
-                        ? ((TranslationException) error).kind().name() : "none")
-                + " causeClass=" + (error == null || error.getCause() == null
-                        ? "none" : error.getCause().getClass().getSimpleName()));
+                + " translatedPresent=" + (translated != null && !translated.isEmpty()));
         boolean admitted = accepted && translationAllowed(task.messageId, config);
         boolean success = admitted && error == null && translated != null && !translated.isEmpty();
         if (!StateStore.get().complete(task, admitted, translated,
@@ -512,15 +507,9 @@ public final class HookBridge {
             RerenderRegistry.rerender(card.titleKey);
     }
 
-    /** 把异常转换为可读且不泄露密钥的描述。 */
+    /** 把异常转换为原始错误消息。 */
     private static String describe(@Nullable Throwable t) {
-        if (t == null) {
-            return "未知错误";
-        }
-        if (t instanceof TranslationException) {
-            return ((TranslationException) t).userMessage();
-        }
-        return t.getClass().getSimpleName();
+        return TranslationException.originalMessage(t);
     }
 
     /** 富文本结构未能按严格规则重建时，将网络成功转换为可见翻译失败。 */

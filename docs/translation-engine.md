@@ -28,9 +28,7 @@ Chat 与 Anthropic SSE 必须收到各自结束事件，但不强制出现停止
 
 Responses 按 `output_index`、`content_index` 和 `item_id` 收集文本增量，校验递增事件序号，并逐段核对完成响应；按 output/content 顺序拼接全部 `message/output_text`，跳过 reasoning、工具等非 message output 项，拒绝 message 内容中的 refusal、流式 refusal 事件、failed、incomplete 和完成文本不一致。流式和非流式共用同一个完成文本提取操作，不用 `.done` 快照重复追加或补齐缺失增量。事件格式参见 [OpenAI 流式响应文档](https://developers.openai.com/api/docs/guides/streaming-responses)。
 
-HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单位，UTF-8 严格校验，禁止跟随重定向。非 2xx 读取有界 body 后按 HTTP 状态分类；正文保留给设置页测试结果，并在项目日志启用时原样记录。引擎在配置校验和构造请求体前登记 `Http.Request`，取消与连接 attach 原子协调，finally 才释放；实际 worker 是否退出由生命周期另行确认。
-
-Google 网页翻译不跟随 3xx，也不请求验证页：3xx `Location` 指向 `/sorry/`、HTTP 429、2xx 正文为 sorry/captcha 页面，或成功响应 `Content-Type` 不是 `application/json`，均归为 `RATE_LIMIT / RATE_LIMITED` 并进入进程内冷却。冷却从 5 分钟开始按次翻倍，上限 60 分钟；冷却期间不再发起请求，成功响应后复位。该接口无服务端 `Set-Cookie`，未实现 Cookie 持久化。
+HTTP 累计响应最多 1 MiB 字节，decoder/SSE 累计最多 1 MiB UTF-16 单位，UTF-8 严格校验，禁止跟随重定向。非 2xx 读取有界 body 后作为 `HTTP <状态码>` 失败；正文保留给设置页测试结果，并在项目日志启用时原样记录。引擎在配置校验和构造请求体前登记 `Http.Request`，取消与连接 attach 原子协调，finally 才释放；实际 worker 是否退出由生命周期另行确认。
 
 ## 调度、缓存与错误
 
@@ -38,7 +36,7 @@ Google 网页翻译不跟随 3xx，也不请求验证页：3xx `Location` 指向
 
 缓存键含输入及影响结果的配置版本；API URL、模型、目标语言、协议、流式、系统提示词、凭据指纹变化使旧结果失效。日志开关不影响请求版本、缓存或任务状态。密钥及额外请求头仅以 SHA-256 指纹参与版本编码，不以原值进入指纹字段。
 
-错误类别为 `CONFIG / NETWORK / TIMEOUT / HTTP / RATE_LIMIT / PARSE / EMPTY / CANCELLED / UNKNOWN`。未知异常仅保留类型，服务端停止理由使用固定描述。请求校验失败不缓存；原生重建拒绝时删除对应缓存、标记失败并保留宿主原树。
+失败只保留原始错误消息，不分类、不翻译、不改写；消息缺失或空白时回退到异常类名，取消为固定消息“任务已取消”。非 2xx 上游响应正文原样附加展示；其他失败不携带响应正文。请求校验失败不缓存；原生重建拒绝时删除对应缓存、标记失败并保留宿主原树。
 
 ## 设置与持久化
 
@@ -51,8 +49,8 @@ Google 网页翻译不跟随 3xx，也不请求验证页：3xx `Location` 指向
 | `api_key` / `extra_headers` | 空 | 密钥及每行 `Name: Value` 的额外头 |
 | `api_model` | `gpt-4o-mini` | 模型 |
 | `target_lang` | `简体中文` | 目标语言；旧列表外值继续保留 |
-| `provider_protocol` | `openai-compatible` | 上表三种协议之一 |
-| `streaming_enabled` | true | 三种协议共用的流式请求开关 |
+| `provider_protocol` | `openai-compatible` | 上表协议之一；`google-web` 不需要 API 密钥，`google-api` 使用独立 API 密钥 |
+| `streaming_enabled` | true | 模型翻译三种协议共用的流式请求开关，传统翻译协议不使用 |
 | `system_prompt` | `Config.DEF_SYSTEM_PROMPT` | 规则式翻译提示词 |
 | `timeout_ms` | 30000 | 正整数；HTTP 实际至少 1000 ms |
 | `max_concurrency` | 4 | 正整数；调度器实际限制为 1–8 |
@@ -81,22 +79,7 @@ Google 网页翻译不跟随 3xx，也不请求验证页：3xx `Location` 指向
 | `CONNECTION`（测试连接） | 固定探针请求成功，按所选协议及 SSE/JSON 模式完成响应解析；**HTTP 200 不够**，不能忽略无效结构、异常停止或缺少完成事件 | 无；不运行译文防损坏校验 |
 | `TRANSLATION`（测试翻译） | 测试文本的请求、完整协议解析及 `Segments` 译文防损坏校验通过（非空、包装标签、旧分段标记、保留节点定位、占位符及长度比例）；不证明宿主节点重建的行段、样式或链接投影校验通过 | 仅成功时展示译文；失败不展示部分或损坏结果 |
 
-`ApiTester.Result` 返回测试类型、成功标志、耗时和结构化 `Failure`。设置页由唯一的 `ApiTestResultFormatter` 通过 `getString` 解析本地化资源，区分三种成功概念；失败显示本地化建议、类别及固定类别码、固定原因码、已知 HTTP 状态和异常类型。耗时只用于页面显示，不进入日志。Failure 包含 `kind / reason / httpStatus / exceptionType / upstreamErrorBody`，异常类型取底层 cause 类型（若有）；仅非 2xx HTTP 错误携带未经修改的上游正文，其余失败的 `upstreamErrorBody` 为 null。不携带原异常对象或异常消息，UI 不调用 `Throwable.getMessage()` 或 `userMessage()`。
-
-| 固定原因码 | 排查建议 |
-|---|---|
-| `CONFIG_INVALID` | URL 填基础地址，如 `https://api.openai.com/v1`，不带 `/chat/completions`、`/responses`、`/messages`；检查协议、模型、正整数超时/并发、`Name: Value` 请求头 |
-| `NETWORK_FAILURE` | 检查网络、DNS、TLS、VPN 或代理，然后手动重试 |
-| `REQUEST_TIMEOUT` | 连接或等待数据超时；检查服务可用性，增大超时后重试，与模型停止和译文校验失败不同 |
-| `HTTP_ERROR` | 400：请求参数；401：认证；403：权限；404：端点或模型不存在（检查基础 URL 和协议）；5xx：服务异常；其余状态检查供应商文档 |
-| `RATE_LIMITED` | 非 2xx 正文读取完成后，HTTP 429 统一归为 `RATE_LIMIT / RATE_LIMITED`；Google 网页翻译的 `/sorry/` 重定向、captcha 正文与非 JSON `Content-Type` 同样归入该码并冷却；稍后重试、降低并发并检查配额 |
-| `RESPONSE_INVALID` | 协议或格式不匹配；流式必须对应 SSE，非流式对应 JSON，不自动切换模式；检查基础路径是否重复包含端点 |
-| `RESPONSE_INCOMPLETE` | 响应截断或缺少 SSE 完成事件；检查服务和代理以及 SSE/JSON 支持，不接受部分结果 |
-| `GENERATION_STOPPED` | 非正常停止原因，或 Responses 生成失败/未完成；检查模型输出限制和提示词，增加网络超时不能修复。拒绝/工具字段等一般协议错误归 `RESPONSE_INVALID`，非正常停止原因才归此码 |
-| `TRANSLATION_INVALID` | 完整响应违反译文保留规则；调整仅翻译提示词或模型，增加超时不能修复内容损坏 |
-| `EMPTY_TEXT` | 输入或提取文本为空；先填写非空测试文本，再检查模型、提示词与协议 |
-| `CANCELLED` | 请求已取消；保持页面打开并手动重新测试 |
-| `UNKNOWN_FAILURE` | 根据异常类型排查；需先保存启用日志的开关，再手动重试，不输出异常消息或响应正文 |
+`ApiTester.Result` 返回测试类型、成功标志、耗时和 `Failure`。设置页由唯一的 `ApiTestResultFormatter` 通过 `getString` 解析本地化资源，区分三种成功概念；失败只显示测试类型、耗时和原始错误消息，存在上游错误正文时原样追加，不显示类别、原因码、本地化建议或异常类型。耗时只用于页面显示，不进入日志。Failure 仅包含 `message / upstreamErrorBody`：`message` 是失败异常的原始消息，取消为“任务已取消”；仅非 2xx HTTP 错误携带未经修改的上游正文，其余失败的 `upstreamErrorBody` 为 null。不携带原异常对象，UI 不调用 `Throwable.getMessage()` 或 `userMessage()`。
 
 ## 日志
 

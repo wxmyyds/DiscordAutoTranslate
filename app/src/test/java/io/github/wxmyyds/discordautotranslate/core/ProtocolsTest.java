@@ -29,7 +29,7 @@ public class ProtocolsTest {
             throws TranslationException {
         Http.ResponseDecoder decoder = Protocols.createDecoder(protocol, streaming);
         if (body == null) {
-            throw new TranslationException(TranslationException.Kind.PARSE, "响应体为空");
+            throw new TranslationException("响应体为空");
         }
         for (int i = 0; i < body.length() && !decoder.isComplete(); i++) {
             decoder.accept(body.charAt(i));
@@ -126,9 +126,9 @@ public class ProtocolsTest {
             for (String prompt : new String[]{null, "", " \n\t "}) {
                 try {
                     Protocols.requestBody(protocol, "hello", prompt, "model", false);
-                    fail("expected CONFIG error for blank prompt: " + protocol);
+                    fail("expected config error for blank prompt: " + protocol);
                 } catch (TranslationException e) {
-                    assertEquals(TranslationException.Kind.CONFIG, e.kind());
+                    assertEquals("模型或系统提示词未配置", e.getMessage());
                 }
             }
         }
@@ -167,7 +167,7 @@ public class ProtocolsTest {
             decodeFixture(Config.PROTOCOL_OPENAI_COMPATIBLE, json, true);
             fail("流式模式必须拒绝 JSON 响应");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -190,7 +190,7 @@ public class ProtocolsTest {
             extractByFixtureMode(Config.PROTOCOL_OPENAI_COMPATIBLE, sse);
             fail("残缺流必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -204,7 +204,7 @@ public class ProtocolsTest {
             extractByFixtureMode(Config.PROTOCOL_OPENAI_COMPATIBLE, sse);
             fail("截断译文必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -234,7 +234,7 @@ public class ProtocolsTest {
             extractByFixtureMode(Config.PROTOCOL_ANTHROPIC_MESSAGES, resp);
             fail("截断译文必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -257,7 +257,7 @@ public class ProtocolsTest {
             decodeFixture(Config.PROTOCOL_ANTHROPIC_MESSAGES, json, true);
             fail("流式模式必须拒绝 JSON 响应");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -290,7 +290,7 @@ public class ProtocolsTest {
             extractByFixtureMode(Config.PROTOCOL_ANTHROPIC_MESSAGES, sse);
             fail("残缺流必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -303,7 +303,7 @@ public class ProtocolsTest {
             decodeFixture(Config.PROTOCOL_OPENAI_COMPATIBLE, sse, true);
             fail("finish_reason 不能替代 [DONE]");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -573,12 +573,10 @@ public class ProtocolsTest {
                 decodeFixture(protocols[i], bodies[i], false);
                 fail("Private completion reason must reject text");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.PARSE, e.kind());
-                assertEquals(TranslationException.Reason.GENERATION_STOPPED, e.reason());
+                assertFalse(e.getMessage().isEmpty());
                 for (String detail : new String[]{secret, "private body", "private.invalid", "private-key"}) {
                     assertFalse(e.getMessage().contains(detail));
                     assertFalse(e.toString().contains(detail));
-                    assertFalse(e.userMessage().contains(detail));
                 }
                 assertTrue(e.getCause() == null);
             }
@@ -740,8 +738,8 @@ public class ProtocolsTest {
                         prefix + event + "data: [DONE]\n\n", true);
                 fail("Expected rejection");
             } catch (TranslationException e) {
-                assertEquals(TranslationException.Kind.PARSE, e.kind());
-                assertFalse(e.userMessage().contains("secret"));
+                assertFalse(e.getMessage().isEmpty());
+                assertFalse(e.getMessage().contains("secret"));
             }
         }
         assertParseError(Config.PROTOCOL_ANTHROPIC_MESSAGES,
@@ -803,14 +801,13 @@ public class ProtocolsTest {
                     decodeFixture(protocols[i], bodies[i], true);
                     fail("Malicious reason must reject accumulated text");
                 } catch (TranslationException e) {
-                    assertEquals(TranslationException.Kind.PARSE, e.kind());
-                    assertEquals(TranslationException.Reason.GENERATION_STOPPED, e.reason());
+                    assertFalse(e.getMessage().isEmpty());
                     assertEquals(i == 0
                             ? "生成被截断（finish_reason 非正常结束），译文不完整"
                             : "生成被截断（stop_reason 非正常结束），译文不完整", e.getMessage());
                     assertFalse(e.getMessage().contains(reason));
                     assertFalse(e.toString().contains(reason));
-                    assertFalse(e.userMessage().contains(reason));
+                    assertFalse(e.getMessage().contains(reason));
                     assertTrue(e.getCause() == null);
                 }
             }
@@ -1155,11 +1152,9 @@ public class ProtocolsTest {
         for (int i = 0; i < protocols.length; i++) {
             for (String suffix : new String[]{"", terminals[i].substring(0, terminals[i].length() - 1),
                     "data: {\"private\":\"unfinished"}) {
-                assertFailureReason(protocols[i], prefixes[i] + suffix, true,
-                        TranslationException.Reason.RESPONSE_INCOMPLETE);
+                assertParseError(protocols[i], prefixes[i] + suffix, true);
             }
-            assertFailureReason(protocols[i], "", true,
-                    TranslationException.Reason.RESPONSE_INCOMPLETE);
+            assertParseError(protocols[i], "", true);
         }
     }
 
@@ -1170,23 +1165,10 @@ public class ProtocolsTest {
                 "model_context_window_exceeded", "private stop reason"}) {
             JSONObject chat = chatResult("你好");
             chat.getJSONArray("choices").getJSONObject(0).put("finish_reason", reason);
-            assertFailureReason(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_OPENAI_COMPATIBLE,
-                    "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n"
-                            + "data: {\"choices\":[{\"finish_reason\":" + JSONObject.quote(reason)
-                            + "}]}\n\ndata: [DONE]\n\n", true,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_ANTHROPIC_MESSAGES,
-                    anthropicResult("你好").put("stop_reason", reason).toString(), false,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_ANTHROPIC_MESSAGES,
-                    "data: {\"type\":\"content_block_delta\","
-                            + "\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n"
-                            + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"
-                            + JSONObject.quote(reason) + "}}\n\n"
-                            + "data: {\"type\":\"message_stop\"}\n\n", true,
-                    TranslationException.Reason.GENERATION_STOPPED);
+            assertParseError(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false);
+            assertParseError(Config.PROTOCOL_OPENAI_COMPATIBLE, "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n" + "data: {\"choices\":[{\"finish_reason\":" + JSONObject.quote(reason) + "}]}\n\ndata: [DONE]\n\n", true);
+            assertParseError(Config.PROTOCOL_ANTHROPIC_MESSAGES, anthropicResult("你好").put("stop_reason", reason).toString(), false);
+            assertParseError(Config.PROTOCOL_ANTHROPIC_MESSAGES, "data: {\"type\":\"content_block_delta\"," + "\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n" + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":" + JSONObject.quote(reason) + "}}\n\n" + "data: {\"type\":\"message_stop\"}\n\n", true);
         }
     }
 
@@ -1195,36 +1177,24 @@ public class ProtocolsTest {
         for (Object value : new Object[]{JSONObject.NULL, 42, true, new JSONObject(), new JSONArray()}) {
             JSONObject chat = chatResult("你好");
             chat.getJSONArray("choices").getJSONObject(0).put("finish_reason", value);
-            assertFailureReason(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false,
-                    TranslationException.Reason.RESPONSE_INVALID);
-            assertFailureReason(Config.PROTOCOL_ANTHROPIC_MESSAGES,
-                    anthropicResult("你好").put("stop_reason", value).toString(), false,
-                    TranslationException.Reason.RESPONSE_INVALID);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    responseSse(responseCompleted(0, responseResult("").put("status", value))), true,
-                    TranslationException.Reason.RESPONSE_INVALID);
+            assertParseError(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false);
+            assertParseError(Config.PROTOCOL_ANTHROPIC_MESSAGES, anthropicResult("你好").put("stop_reason", value).toString(), false);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, responseSse(responseCompleted(0, responseResult("").put("status", value))), true);
         }
         JSONObject chat = chatResult("你好");
         chat.getJSONArray("choices").getJSONObject(0).remove("finish_reason");
-        assertFailureReason(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false,
-                TranslationException.Reason.RESPONSE_INVALID);
+        assertParseError(Config.PROTOCOL_OPENAI_COMPATIBLE, chat.toString(), false);
         JSONObject anthropic = anthropicResult("你好");
         anthropic.remove("stop_reason");
-        assertFailureReason(Config.PROTOCOL_ANTHROPIC_MESSAGES, anthropic.toString(), false,
-                TranslationException.Reason.RESPONSE_INVALID);
+        assertParseError(Config.PROTOCOL_ANTHROPIC_MESSAGES, anthropic.toString(), false);
         JSONObject response = responseResult("");
         response.remove("status");
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                responseSse(responseCompleted(0, response)), true,
-                TranslationException.Reason.RESPONSE_INVALID);
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                responseSse(responseEvent("response.completed", 0)), true,
-                TranslationException.Reason.RESPONSE_INVALID);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, responseSse(responseCompleted(0, response)), true);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, responseSse(responseEvent("response.completed", 0)), true);
         for (String protocol : new String[]{Config.PROTOCOL_OPENAI_COMPATIBLE,
                 Config.PROTOCOL_ANTHROPIC_MESSAGES, Config.PROTOCOL_OPENAI_RESPONSES}) {
-            assertFailureReason(protocol, "{", false, TranslationException.Reason.RESPONSE_INVALID);
-            assertFailureReason(protocol, "data: {\n\n", true,
-                    TranslationException.Reason.RESPONSE_INVALID);
+            assertParseError(protocol, "{", false);
+            assertParseError(protocol, "data: {\n\n", true);
         }
     }
 
@@ -1232,32 +1202,21 @@ public class ProtocolsTest {
     public void responsesGenerationFailuresHaveGenerationStoppedReasonInBothModes() throws Exception {
         String prefix = responseSse(responseDelta(0, 0, 0, "msg_1", "你好"));
         for (String type : new String[]{"response.failed", "response.incomplete"}) {
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    prefix + responseSse(responseEvent(type, 1)), true,
-                    TranslationException.Reason.GENERATION_STOPPED);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseEvent(type, 1)), true);
         }
         for (String status : new String[]{"failed", "incomplete", "in_progress", "private status"}) {
             JSONObject response = responseResult("你好").put("status", status);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES, response.toString(), false,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    prefix + responseSse(responseCompleted(1, response)), true,
-                    TranslationException.Reason.GENERATION_STOPPED);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, response.toString(), false);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseCompleted(1, response)), true);
             JSONObject messageResponse = responseResult("你好");
             messageResponse.getJSONArray("output").getJSONObject(0).put("status", status);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES, messageResponse.toString(), false,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    prefix + responseSse(responseCompleted(1, messageResponse)), true,
-                    TranslationException.Reason.GENERATION_STOPPED);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, messageResponse.toString(), false);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseCompleted(1, messageResponse)), true);
         }
         for (String field : new String[]{"error", "incomplete_details"}) {
             JSONObject response = responseResult("你好").put(field, new JSONObject().put("message", "private"));
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES, response.toString(), false,
-                    TranslationException.Reason.GENERATION_STOPPED);
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    prefix + responseSse(responseCompleted(1, response)), true,
-                    TranslationException.Reason.GENERATION_STOPPED);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, response.toString(), false);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseCompleted(1, response)), true);
         }
     }
 
@@ -1265,24 +1224,15 @@ public class ProtocolsTest {
     public void responsesProtocolDamageAndRefusalsRemainResponseInvalid() throws Exception {
         String prefix = responseSse(responseDelta(0, 0, 0, "msg_1", "你好"));
         for (String type : new String[]{"response.refusal.delta", "response.refusal.done", "error"}) {
-            assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                    prefix + responseSse(responseEvent(type, 1)), true,
-                    TranslationException.Reason.RESPONSE_INVALID);
+            assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseEvent(type, 1)), true);
         }
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                prefix + responseSse(responseCompleted(1, responseResult("被改写"))), true,
-                TranslationException.Reason.RESPONSE_INVALID);
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                prefix + responseSse(responseDelta(0, 0, 0, "msg_1", "重复事件")), true,
-                TranslationException.Reason.RESPONSE_INVALID);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseCompleted(1, responseResult("被改写"))), true);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseDelta(0, 0, 0, "msg_1", "重复事件")), true);
         JSONObject refusal = responseResult("你好");
         refusal.getJSONArray("output").getJSONObject(0).getJSONArray("content")
                 .put(new JSONObject().put("type", "refusal").put("refusal", "private"));
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES, refusal.toString(), false,
-                TranslationException.Reason.RESPONSE_INVALID);
-        assertFailureReason(Config.PROTOCOL_OPENAI_RESPONSES,
-                prefix + responseSse(responseCompleted(1, refusal)), true,
-                TranslationException.Reason.RESPONSE_INVALID);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, refusal.toString(), false);
+        assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, prefix + responseSse(responseCompleted(1, refusal)), true);
     }
 
     private static JSONObject chatResult(String text) throws Exception {
@@ -1328,28 +1278,15 @@ public class ProtocolsTest {
             decodeFixture(Config.PROTOCOL_OPENAI_RESPONSES, body, streaming);
             fail("Expected Responses failure");
         } catch (TranslationException failure) {
-            assertEquals(TranslationException.Kind.PARSE, failure.kind());
             assertEquals(expected, failure.getMessage());
             for (String detail : new String[]{secret, "private.invalid", "private-key", "private body"}) {
                 assertFalse(failure.getMessage().contains(detail));
                 assertFalse(failure.toString().contains(detail));
-                assertFalse(failure.userMessage().contains(detail));
             }
             assertTrue(failure.getCause() == null);
         }
     }
 
-    private static void assertFailureReason(String protocol, String body, boolean streaming,
-                                           TranslationException.Reason reason) {
-        try {
-            decodeFixture(protocol, body, streaming);
-            fail("Expected protocol failure");
-        } catch (TranslationException failure) {
-            assertEquals(TranslationException.Kind.PARSE, failure.kind());
-            assertEquals(reason, failure.reason());
-            assertEquals(0, failure.httpStatus());
-        }
-    }
 
     private static void assertParseError(String body) {
         assertParseError(Config.PROTOCOL_OPENAI_RESPONSES, body, false);
@@ -1360,7 +1297,7 @@ public class ProtocolsTest {
             decodeFixture(protocol, body, streaming);
             fail("应抛出 TranslationException: " + body);
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.PARSE, e.kind());
+            assertFalse(e.getMessage().isEmpty());
         }
     }
 
@@ -1373,14 +1310,14 @@ public class ProtocolsTest {
                     null, "m", false);
             fail("空原文必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.EMPTY, e.kind());
+            assertEquals("原文为空，无需翻译", e.getMessage());
         }
         try {
             Protocols.requestBody(Config.PROTOCOL_OPENAI_COMPATIBLE, "hello",
                     "prompt", null, false);
             fail("空模型必须失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CONFIG, e.kind());
+            assertEquals("模型或系统提示词未配置", e.getMessage());
         }
         assertEndpointInvalid(null);
         assertEndpointInvalid("  ");
@@ -1392,7 +1329,7 @@ public class ProtocolsTest {
             Http.Headers.parse("Authorization Bearer key");
             fail("非法请求头必须明确失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CONFIG, e.kind());
+            assertTrue(e.getMessage().contains("额外请求头"));
         }
     }
 
@@ -1412,7 +1349,7 @@ public class ProtocolsTest {
             decodeFixture("unknown", "{}", false);
             fail("未知协议必须明确失败");
         } catch (TranslationException e) {
-            assertEquals(TranslationException.Kind.CONFIG, e.kind());
+            assertEquals("不支持的供应商协议", e.getMessage());
         }
     }
 }

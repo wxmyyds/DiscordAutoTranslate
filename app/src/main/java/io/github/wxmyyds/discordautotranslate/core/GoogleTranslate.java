@@ -29,94 +29,6 @@ public final class GoogleTranslate {
     public static final String WEB_CLIENT = "dict-chrome-ex";
     public static final String WEB_ACCEPT = "application/json, text/plain, */*";
     public static final String WEB_ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8";
-    public static final long WEB_COOLDOWN_INITIAL_MS = 5L * 60L * 1000L;
-    public static final long WEB_COOLDOWN_MAX_MS = 60L * 60L * 1000L;
-
-    /** 进程内保存的风控冷却（5 分钟起指数增长，成功请求后复位）。 */
-    private static final Object WEB_COOLDOWN_LOCK = new Object();
-    private static long webCooldownUntilMs;
-    private static long webCooldownMs = WEB_COOLDOWN_INITIAL_MS;
-
-    private GoogleTranslate() {}
-
-    /** 响应 Content-Type 的媒体类型是否与 {@code expected} 前缀一致（忽略 charset 参数）。 */
-    public static boolean contentTypeMatches(@Nullable String contentType, String expected) {
-        if (contentType == null) {
-            return false;
-        }
-        int semicolon = contentType.indexOf(';');
-        String mediaType = (semicolon < 0 ? contentType : contentType.substring(0, semicolon))
-                .trim().toLowerCase(Locale.ROOT);
-        return !mediaType.isEmpty() && mediaType.startsWith(expected.toLowerCase(Locale.ROOT));
-    }
-
-    /** 进入风控冷却；不重试且不请求 {@code /sorry/} 验证页。返回本次冷却时长（毫秒）。 */
-    public static long enterWebCooldown() {
-        return enterWebCooldownAt(System.currentTimeMillis());
-    }
-
-    static long enterWebCooldownAt(long nowMs) {
-        synchronized (WEB_COOLDOWN_LOCK) {
-            webCooldownUntilMs = nowMs + webCooldownMs;
-            long wait = webCooldownMs;
-            webCooldownMs = Math.min(webCooldownMs * 2L, WEB_COOLDOWN_MAX_MS);
-            return wait;
-        }
-    }
-
-    public static boolean webCooldownActive() {
-        return webCooldownRemainingMs() > 0L;
-    }
-
-    public static long webCooldownRemainingMs() {
-        return webCooldownRemainingAt(System.currentTimeMillis());
-    }
-
-    static long webCooldownRemainingAt(long nowMs) {
-        synchronized (WEB_COOLDOWN_LOCK) {
-            return Math.max(0L, webCooldownUntilMs - nowMs);
-        }
-    }
-
-    /** 清除冷却并复位退避；成功响应、配置恢复与测试清理共用。 */
-    public static void resetWebCooldown() {
-        synchronized (WEB_COOLDOWN_LOCK) {
-            webCooldownUntilMs = 0L;
-            webCooldownMs = WEB_COOLDOWN_INITIAL_MS;
-        }
-    }
-
-    /** 3xx 重定向到 Google 风控或验证页时返回 true。 */
-    public static boolean isRiskRedirect(int status, @Nullable String location) {
-        if (status < 300 || status >= 400 || location == null) {
-            return false;
-        }
-        String lower = location.toLowerCase(Locale.ROOT);
-        return lower.contains("/sorry/") || lower.contains("google.com/sorry")
-                || lower.contains("/captcha");
-    }
-
-    /** 响应正文是否为 Google 风控/验证页（含 HTTP 200 伪装 HTML）。 */
-    public static boolean isRiskBody(@Nullable String body) {
-        if (body == null) {
-            return false;
-        }
-        String trimmed = body.trim();
-        if (trimmed.isEmpty()) {
-            return false;
-        }
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (!lower.contains("<html") && !lower.contains("<!doctype html")
-                && !lower.contains("<title")) {
-            return false;
-        }
-        return lower.contains("/sorry/")
-                || lower.contains("unusual traffic")
-                || lower.contains("异常流量")
-                || lower.contains("<title>sorry")
-                || lower.contains("sorry...")
-                || lower.contains("captcha");
-    }
 
     /**
      * 仅作用于 Google 传统翻译请求/响应层的内部标记编解码：
@@ -125,6 +37,8 @@ public final class GoogleTranslate {
      */
     private static final Pattern KEEP_MARKER = Pattern.compile("<keep([1-9][0-9]*)/>");
     private static final Pattern GOOGLE_KEEP_MARKER = Pattern.compile("<k([1-9][0-9]*)/>");
+
+    private GoogleTranslate() {}
 
     static String encodeMarkers(String text) {
         return KEEP_MARKER.matcher(text).replaceAll("<k$1/>");
@@ -139,7 +53,7 @@ public final class GoogleTranslate {
     /** 将设置页保存的目标语言值映射为 Google 翻译语言代码；不识别的语言直接拒绝。 */
     public static String targetLanguageCode(@Nullable String targetLang) throws TranslationException {
         if (targetLang == null || targetLang.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.CONFIG, "目标语言未配置");
+            throw new TranslationException("目标语言未配置");
         }
         String value = targetLang.trim();
         switch (value) {
@@ -170,15 +84,14 @@ public final class GoogleTranslate {
                 if (lower.matches("[a-z]{2,3}(-[a-z0-9]{2,4})?")) {
                     return value;
                 }
-                throw new TranslationException(TranslationException.Kind.CONFIG,
-                        "Google 翻译不支持目标语言：" + value);
+                throw new TranslationException("Google 翻译不支持目标语言：" + value);
         }
     }
 
     /** 构造 Google 网页端 {@code translate_a/single} 表单请求体（自动检测源语言）。 */
     public static String webFormBody(String text, String targetLang) throws TranslationException {
         if (text == null || text.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+            throw new TranslationException("原文为空，无需翻译");
         }
         String tl = targetLanguageCode(targetLang);
         return "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
@@ -188,7 +101,7 @@ public final class GoogleTranslate {
     /** 构造 Google Cloud Translation v2 JSON 请求体（省略 source 即自动检测）。 */
     public static String apiJsonBody(String text, String targetLang) throws TranslationException {
         if (text == null || text.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.EMPTY, "原文为空，无需翻译");
+            throw new TranslationException("原文为空，无需翻译");
         }
         String tl = targetLanguageCode(targetLang);
         try {
@@ -198,28 +111,26 @@ public final class GoogleTranslate {
             body.put("format", "text");
             return body.toString();
         } catch (JSONException e) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "构造 Google API 请求体失败：" + e.getMessage(), e);
+            throw new TranslationException("构造 Google API 请求体失败：" + e.getMessage(), e);
         }
     }
 
     /** Google Cloud Translation v2 端点（带 key 查询参数）。 */
     public static String apiEndpoint(String apiKey) throws TranslationException {
         if (apiKey == null || apiKey.trim().isEmpty()) {
-            throw new TranslationException(TranslationException.Kind.CONFIG,
-                    "Google 翻译 API 密钥未配置");
+            throw new TranslationException("Google 翻译 API 密钥未配置");
         }
         return Config.GOOGLE_API_ENDPOINT + "?key=" + encode(apiKey.trim());
     }
 
     /** 创建 Google 网页端响应解码器（拼接外层数组第 0 项中的每段译文）。 */
     public static Http.ResponseDecoder createWebDecoder() {
-        return new BufferDecoder(GoogleTranslate::extractWebText, true);
+        return new BufferDecoder(GoogleTranslate::extractWebText);
     }
 
     /** 创建 Google Cloud Translation v2 响应解码器。 */
     public static Http.ResponseDecoder createApiDecoder() {
-        return new BufferDecoder(GoogleTranslate::extractApiText, false);
+        return new BufferDecoder(GoogleTranslate::extractApiText);
     }
 
     /** 解析 {@code translate_a/single} 返回的嵌套数组：{@code [[["译文","原文",...], ...], ...]}。 */
@@ -297,8 +208,7 @@ public final class GoogleTranslate {
     }
 
     private static TranslationException parseError(String message) {
-        return new TranslationException(TranslationException.Kind.PARSE,
-                TranslationException.Reason.RESPONSE_INVALID, message);
+        return new TranslationException(message);
     }
 
     @FunctionalInterface
@@ -308,21 +218,14 @@ public final class GoogleTranslate {
 
     private static final class BufferDecoder implements Http.ResponseDecoder {
         private final Extractor extractor;
-        private final boolean web;
         private final StringBuilder body = new StringBuilder();
-        private boolean risk;
-        @Nullable private String contentType;
 
-        BufferDecoder(Extractor extractor, boolean web) {
+        BufferDecoder(Extractor extractor) {
             this.extractor = extractor;
-            this.web = web;
         }
 
         @Override public String acceptType() { return "application/json"; }
-        @Override public void responseContentType(@Nullable String contentType) {
-            this.contentType = contentType;
-        }
-        @Override public boolean isComplete() { return risk; }
+        @Override public boolean isComplete() { return false; }
 
         @Override
         public void accept(char value) throws TranslationException {
@@ -330,29 +233,11 @@ public final class GoogleTranslate {
                 throw parseError("Google 翻译响应超出大小限制");
             }
             body.append(value);
-            if (web && !risk && (body.length() & 0xff) == 0
-                    && isRiskBody(body.toString())) {
-                risk = true;
-            }
         }
 
         @Override
         public String finish() throws TranslationException {
-            String text = body.toString();
-            if (web && (risk || isRiskBody(text))) {
-                enterWebCooldown();
-                throw new TranslationException(TranslationException.Kind.RATE_LIMIT,
-                        TranslationException.Reason.RATE_LIMITED,
-                        "Google 网页翻译响应为风控验证页", 0, null);
-            }
-            if (web && contentType != null
-                    && !contentTypeMatches(contentType, "application/json")) {
-                enterWebCooldown();
-                throw new TranslationException(TranslationException.Kind.RATE_LIMIT,
-                        TranslationException.Reason.RATE_LIMITED,
-                        "Google 网页翻译响应 Content-Type 异常：" + contentType, 0, null);
-            }
-            return extractor.extract(text);
+            return extractor.extract(body.toString());
         }
     }
 }
