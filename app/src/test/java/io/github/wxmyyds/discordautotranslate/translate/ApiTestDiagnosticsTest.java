@@ -754,6 +754,17 @@ public class ApiTestDiagnosticsTest {
         return streaming ? delta(protocol, text) + terminal(protocol, text) : json(protocol, text);
     }
 
+    private static String badTextTypeMessage(String protocol, boolean streaming, Object value) {
+        if (streaming) {
+            if (CHAT.equals(protocol)) return "路径 choices.0.delta.content 的值不是字符串";
+            if (ANTHROPIC.equals(protocol)) return "路径 delta.text 的值不是字符串";
+            return "路径 delta 的值不是字符串";
+        }
+        if (CHAT.equals(protocol)) return "路径 choices.0.message.content 的值不是字符串";
+        if (ANTHROPIC.equals(protocol)) return "路径 content.0.text 的值不是字符串";
+        return "路径 content.text 的值不是字符串";
+    }
+
     private static String badTextType(String protocol, boolean streaming, Object value) throws Exception {
         if (streaming) {
             JSONObject frame = new JSONObject(delta(protocol, "text").split("data: ", 2)[1].trim());
