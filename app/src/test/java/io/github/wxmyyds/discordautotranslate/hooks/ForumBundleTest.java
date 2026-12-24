@@ -31,6 +31,8 @@ public class ForumBundleTest {
         assertNull(config.forumModules("0000000000000000000000000000000000000000"));
         assertNotNull(DiscordVersions.find(340013).configuration()
                 .forumModules("81093651d0f9165fb59db2f51585253a61cc1aec"));
+        assertNotNull(DiscordVersions.find(340013).configuration()
+                .forumModules("dc3ee5cf2fb9cce8a42b7f653406f4ca0c9951c7"));
     }
 
     @Test

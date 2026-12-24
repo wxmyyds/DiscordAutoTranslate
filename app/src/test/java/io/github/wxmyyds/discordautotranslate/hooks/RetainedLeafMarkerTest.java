@@ -96,18 +96,33 @@ public class RetainedLeafMarkerTest {
         assertEquals(0, unknown.reads);
     }
 
-    @Test public void nullOccurrencesHaveNoMarkerAndNoInventedBoundary() {
+    @Test public void nullOccurrencesHaveNoMarkerAndDoNotPreventPlainTextSpanMarker() {
         ContentTree tree = tree(text("A"), null, new h5(), text("B"));
         assertEquals("A<keep1/>B", extract(tree));
         assertEquals(3, tree.events.size());
         List<Object> out = ContentNodes.replaceChecked(tree, "甲<keep1/>乙");
         assertNull(out.get(1));
         assertSame(tree.root.children.get(2).original, out.get(2));
-        ContentTree plainNull = tree(text("A"), null, text("B"));
-        assertEquals("AB", extract(plainNull));
+
+        TextContentNode first = text("A");
+        TextContentNode second = text("B");
+        ContentTree plainNull = tree(first, null, second);
+        assertEquals("A<x1>B</x1>", extract(plainNull));
+        assertEquals(2, plainNull.events.size());
+        assertEquals(2, plainNull.segmentCount);
+        assertTrue(plainNull.events.get(1).styled);
+        List<Object> plainOut = ContentNodes.replaceChecked(plainNull, "甲<x1>乙</x1>");
+        assertEquals("甲", content(plainOut.get(0)));
+        assertNull(plainOut.get(1));
+        assertEquals("乙", content(plainOut.get(2)));
+        assertEquals("甲<x1>乙</x1>", extract(ContentTree.compile(plainOut)));
+        assertEquals("A", first.getContent());
+        assertEquals("B", second.getContent());
         ContentNodes.Rejection failure = assertThrows(ContentNodes.Rejection.class,
                 () -> ContentNodes.replaceChecked(plainNull, "甲\n乙"));
-        assertEquals(ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS, failure.reason);
+        assertEquals(ContentNodes.RejectionReason.STYLE_OPEN, failure.reason);
+        assertEquals("", failure.structure);
+        assertNull(ContentNodes.replacePlanned(plainNull, "甲\n乙"));
     }
 
     @Test public void sharedOpaqueOccurrencesAreNumberedIndependently() {

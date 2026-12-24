@@ -119,19 +119,48 @@ public class HeadingBoundaryTest {
         assertEquals("第二", content(((HeadingContentNode) out.get(1)).getContent().get(0)));
     }
 
-    @Test public void emptyHeadingDoesNotFabricateSeparationBetweenPlainSlots() {
+    @Test public void emptyHeadingDoesNotFabricateLfAndRightPlainTextGetsExactMarker() {
+        TextContentNode first = text("First");
+        TextContentNode second = text("Second");
         HeadingContentNode empty = heading();
-        ContentTree tree = tree(text("First"), empty, text("Second"));
-        assertEquals("FirstSecond", extract(tree));
+        ContentTree tree = tree(first, empty, second);
+        assertEquals("First<x1>Second</x1>", extract(tree));
         assertEquals(0, breaks(tree));
-        reject(tree, "第一\n第二", ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS);
+        assertTrue(tree.events.get(1).styled);
+        List<Object> out = ContentNodes.replaceChecked(tree, "第一<x1>第二</x1>");
+        assertEquals("第一", content(out.get(0)));
+        assertSame(empty, out.get(1));
+        assertEquals("第二", content(out.get(2)));
+        ContentTree rebuilt = ContentTree.compile(out);
+        assertNotNull(rebuilt);
+        assertEquals("第一<x1>第二</x1>", extract(rebuilt));
+        assertEquals(0, breaks(rebuilt));
+        assertEquals("First", first.getContent());
+        assertEquals("Second", second.getContent());
+        reject(tree, "第一\n第二", ContentNodes.RejectionReason.STYLE_OPEN);
     }
 
-    @Test public void nestedNonHeadingContainersDoNotSplitWithinHeading() {
-        ContentTree tree = tree(heading(new ParagraphContentNode(list(text("First"))), text("Second")));
-        assertEquals("FirstSecond", extract(tree));
+    @Test public void nestedNonHeadingContainersUseExactMarkerWithoutSplittingHeading() {
+        ParagraphContentNode paragraph = new ParagraphContentNode(list(text("First")));
+        HeadingContentNode source = heading(paragraph, text("Second"));
+        ContentTree tree = tree(source);
+        assertEquals("First<x1>Second</x1>", extract(tree));
         assertEquals(0, breaks(tree));
-        reject(tree, "第一\n第二", ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS);
+        assertFalse(tree.events.get(0).styled);
+        assertTrue(tree.events.get(1).styled);
+        List<Object> out = ContentNodes.replaceChecked(tree, "第一<x1>第二</x1>");
+        HeadingContentNode rebuilt = (HeadingContentNode) out.get(0);
+        assertEquals(2, rebuilt.component2());
+        ParagraphContentNode rebuiltParagraph = (ParagraphContentNode) rebuilt.getContent().get(0);
+        assertEquals("第一", content(rebuiltParagraph.getContent().get(0)));
+        assertEquals("第二", content(rebuilt.getContent().get(1)));
+        ContentTree rebuiltTree = ContentTree.compile(out);
+        assertNotNull(rebuiltTree);
+        assertEquals("第一<x1>第二</x1>", extract(rebuiltTree));
+        assertEquals(0, breaks(rebuiltTree));
+        assertEquals("First", content(paragraph.getContent().get(0)));
+        assertEquals("Second", content(source.getContent().get(1)));
+        reject(tree, "第一\n第二", ContentNodes.RejectionReason.STYLE_OPEN);
     }
 
     @Test public void nestedStyleBoundaryStaysOutsideMarkerAndOriginalTreeShape() {

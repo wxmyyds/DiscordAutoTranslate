@@ -69,7 +69,7 @@ public final class Segments {
         int n = sourceWithoutKeep.length();
         if (n >= 40) {
             int m = translationWithoutKeep.length();
-            if (m * 4 < n) {
+            if (m * 5 < n) {
                 return "译文长度异常（" + m + "/" + n + "）：疑似内容丢失";
             }
             if (m > n * 3) {

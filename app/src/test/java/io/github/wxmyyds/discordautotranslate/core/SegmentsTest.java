@@ -54,11 +54,15 @@ public class SegmentsTest {
     @Test
     public void plainTextViolationLengthBoundariesAreInclusive() {
         String source = repeat('a', 40);
-        assertNull(Segments.plainTextViolation(repeat('b', 10), source));
-        assertNotNull(Segments.plainTextViolation(repeat('b', 9), source));
+        assertNull(Segments.plainTextViolation(repeat('b', 8), source));
+        assertNotNull(Segments.plainTextViolation(repeat('b', 7), source));
         assertNull(Segments.plainTextViolation(repeat('b', 120), source));
         assertNotNull(Segments.plainTextViolation(repeat('b', 121), source));
         assertNull(Segments.plainTextViolation(repeat('b', 121), repeat('a', 39)));
+        // 正常英译中紧凑长句（如 116 英文字符 → 27 汉字，约 0.23x）不得误拒。
+        assertNull(Segments.plainTextViolation(
+                "即使这不是科学家跨学科教学的历史记录，也是可以想象的。",
+                "Even if it's not a historical record of scientists teaching across disciplines, it's something that can be imagined."));
     }
 
     @Test

@@ -432,10 +432,25 @@ public class SourceNewlineAlignmentTest {
     }
 
     @Test
-    public void genuineSameLineTextNodesRemainAmbiguousEvenForMatchingLineTotals() {
-        ContentTree tree = compiled(list(text("first\ncontinuation"), text(" "), text("second")));
-        rejected(tree, "第一\n续行\n第二", ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS);
-        rejected(tree, "第一 续行 第二", ContentNodes.RejectionReason.SOURCE_BOUNDARY_AMBIGUOUS);
+    public void genuineSameLineTextNodesUseExactMarkerRatherThanMatchingLineTotals() {
+        TextContentNode first = text("first\ncontinuation");
+        TextContentNode space = text(" ");
+        TextContentNode second = text("second");
+        ContentTree tree = compiled(list(first, space, second));
+        assertEquals("first\ncontinuation <x1>second</x1>", extracted(tree));
+        assertEquals(2, tree.segmentCount);
+        assertFalse(tree.events.get(0).styled);
+        assertTrue(tree.events.get(2).styled);
+
+        List<Object> out = replaced(tree, "第一\n续行 <x1>第二</x1>");
+        assertEquals("第一\n续行", content(out.get(0)));
+        assertSame(space, out.get(1));
+        assertEquals("第二", content(out.get(2)));
+        assertEquals("第一\n续行 <x1>第二</x1>", extracted(compiled(out)));
+        assertEquals("first\ncontinuation", first.getContent());
+        assertEquals("second", second.getContent());
+        rejected(tree, "第一\n续行\n第二", ContentNodes.RejectionReason.STYLE_OPEN);
+        rejected(tree, "第一 续行 第二", ContentNodes.RejectionReason.STYLE_OPEN);
     }
 
     @Test

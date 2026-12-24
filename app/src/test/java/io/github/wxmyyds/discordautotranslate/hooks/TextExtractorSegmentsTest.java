@@ -240,7 +240,7 @@ public class TextExtractorSegmentsTest {
                         new TextContentNode("world"))));
 
         assertNotNull(r);
-        assertEquals("helloworld", r.text);
+        assertEquals("hello<x1>world</x1>", r.text);
         assertEquals(2, r.segmentCount);
     }
 
@@ -274,7 +274,7 @@ public class TextExtractorSegmentsTest {
                 list(new TextContentNode("first\nsecond"), new TextContentNode("third"))));
 
         assertNotNull(r);
-        assertEquals("first\nsecondthird", r.text);
+        assertEquals("first\nsecond<x1>third</x1>", r.text);
         assertEquals(2, r.segmentCount);
     }
 
@@ -285,7 +285,7 @@ public class TextExtractorSegmentsTest {
                 list(new TextContentNode("  hello  "), new TextContentNode("world"))));
 
         assertNotNull(r);
-        assertEquals("  hello  world", r.text);
+        assertEquals("  hello  <x1>world</x1>", r.text);
         assertEquals(2, r.segmentCount);
     }
 
@@ -297,7 +297,7 @@ public class TextExtractorSegmentsTest {
 
         assertNotNull(r);
         assertEquals(2, r.textNodeCount);
-        assertEquals("helloworld", r.text);
+        assertEquals("hello<x1>world</x1>", r.text);
         assertEquals(2, r.segmentCount);
     }
 

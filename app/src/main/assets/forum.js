@@ -15,6 +15,13 @@
         let icons;
         const send = (data, action) => transport.getItem(config.prefix + JSON.stringify({...data, action}));
 
+        function isTransparentTextContainer(type) {
+            if (type === React.Fragment || type === RN.Text
+                    || type === require(m.markup).MarkupText) return true;
+            return typeof type === 'function'
+                && (type.displayName === 'SpoilerRevealProvider' || type.name === 'SpoilerRevealProvider');
+        }
+
         // Project only visible text slots. Never inspect arbitrary props, message.content,
         // attachment descriptions, entity payloads, or the contents of hidden components.
         function project(node, visit) {
@@ -22,13 +29,37 @@
             if (Array.isArray(node)) return node.map(child => project(child, visit));
             if (!React.isValidElement(node)) return node;
             const props = node.props;
-            if (node.type !== React.Fragment && node.type !== RN.Text
-                    && node.type !== require(m.markup).MarkupText) return node;
+            if (!isTransparentTextContainer(node.type)) return node;
             if (props.onPress || props.onLongPress || props.accessibilityElementsHidden) return node;
             return React.cloneElement(node, {children: project(props.children, visit)});
         }
 
-        function Scope({thread, list, card, showPreview, children}) {
+        function ToggleButton({state, images, onPress, inline}) {
+            if (!state) return null;
+            const failed = state.status === 'FAILED';
+            const busy = state.status === 'TRANSLATING';
+            const color = failed ? '#ed4245' : !state.original && state.status === 'TRANSLATED'
+                ? '#5865f2' : '#9298a4';
+            const icon = busy ? h(RN.ActivityIndicator, {size: 'small', color}) :
+                h(RN.Image, {source: {uri: failed ? images.error : images.translate},
+                    accessible: false, style: {width: 21, height: 21, tintColor: color}});
+            if (inline) {
+                return h(RN.Text, {
+                    accessibilityRole: 'button',
+                    accessibilityLabel: failed ? '切换原文或重试翻译' : '切换原文和译文',
+                    onPress: event => { if (event && event.stopPropagation) event.stopPropagation(); onPress(); }
+                }, ' ', icon);
+            }
+            return h(RN.Pressable, {
+                accessibilityRole: 'button', accessibilityLabel: failed ? '切换原文或重试翻译' : '切换原文和译文',
+                style: {position: 'absolute', right: 0, top: 0, width: 34, height: 34,
+                    alignItems: 'center', justifyContent: 'center', zIndex: 1},
+                onPress: event => { event.stopPropagation(); onPress(); }
+            }, icon);
+        }
+
+        function Scope({thread, list, card, showButton, showPreview, children}) {
+            const needIcons = !!(card || showButton);
             const [preview, setPreview] = React.useState('[]');
             const [result, setResult] = React.useState(null);
             const data = React.useMemo(() => ({thread: thread.id, guild: thread.guild_id, list,
@@ -36,17 +67,17 @@
             const serial = React.useRef(0);
             const update = React.useCallback(action => {
                 const token = ++serial.current;
-                if (card && !icons) {
+                if (needIcons && !icons) {
                     const loading = transport.getItem(config.prefix + 'icons').then(raw => {
                         if (!raw) throw new Error('Missing forum icons');
                         return JSON.parse(raw);
                     });
                     icons = loading.catch(error => { if (icons === loading) icons = null; throw error; });
                 }
-                Promise.all([send(data, action), card ? icons : null]).then(([raw, images]) => {
+                Promise.all([send(data, action), needIcons ? icons : null]).then(([raw, images]) => {
                     if (serial.current === token) setResult(raw ? {data, images, value: JSON.parse(raw)} : null);
                 }, () => { if (serial.current === token) setResult(null); });
-            }, [data, card]);
+            }, [data, needIcons]);
             React.useEffect(() => {
                 const subscription = RN.DeviceEventEmitter.addListener(config.prefix, row => {
                     if (row === 'forum:' + data.thread) update('read');
@@ -55,30 +86,25 @@
                 return () => { ++serial.current; subscription.remove(); };
             }, [data, update]);
             const state = result && result.data === data ? result.value : null;
-            const value = {name: thread.name, state, preview, setPreview, showPreview};
+            const images = result && result.data === data ? result.images : null;
+            const onToggle = React.useCallback(() => update('click'), [update]);
+            const value = {name: thread.name, state, images, onToggle, preview, setPreview, showPreview};
             const content = h(Forum.Provider, {value}, children);
             if (!card) return content;
-            const failed = state && state.status === 'FAILED';
-            const busy = state && state.status === 'TRANSLATING';
-            const color = failed ? '#ed4245' : state && !state.original && state.status === 'TRANSLATED'
-                ? '#5865f2' : '#9298a4';
             return h(RN.View, {style: {position: 'relative', paddingRight: state ? 34 : 0}}, content,
-                state && h(RN.Pressable, {
-                    accessibilityRole: 'button', accessibilityLabel: failed ? '切换原文或重试翻译' : '切换原文和译文',
-                    style: {position: 'absolute', right: 0, top: 0, width: 34, height: 34,
-                        alignItems: 'center', justifyContent: 'center', zIndex: 1},
-                    onPress: event => { event.stopPropagation(); update('click'); }
-                }, busy ? h(RN.ActivityIndicator, {size: 'small', color}) :
-                    h(RN.Image, {source: {uri: failed ? result.images.error : result.images.translate},
-                        accessible: false, style: {width: 21, height: 21, tintColor: color}})));
+                h(ToggleButton, {state, images, onPress: onToggle, inline: false}));
         }
 
-        function Title({element}) {
+        function Title({element, inlineToggle}) {
             const scope = React.useContext(Forum);
             if (!scope || !scope.state) return element;
             const props = element.props;
             const replace = text => text === scope.name ? scope.state.texts[0] : text;
-            const title = project(props.title, replace);
+            let title = project(props.title, replace);
+            if (inlineToggle && scope.images) {
+                title = h(React.Fragment, null, title,
+                    h(ToggleButton, {state: scope.state, images: scope.images, onPress: scope.onToggle, inline: true}));
+            }
             const patch = {title};
             if (props.accessibleTitle === scope.name) patch.accessibleTitle = replace(scope.name);
             return React.cloneElement(element, patch);
@@ -113,7 +139,7 @@
             }
             if (id === m.beginning && p.channel && typeof p.channel.isForumPost === 'function'
                     && p.channel.isForumPost() && p.channel.name)
-                return h(Scope, {key: p.channel.id, thread: p.channel, list: false}, element);
+                return h(Scope, {key: p.channel.id, thread: p.channel, list: false, showButton: true}, element);
             if (id === m.header && p.channelId && p.guildId) {
                 const channel = require(m.channels).default.getChannel(p.channelId);
                 if (channel && channel.isForumPost() && channel.name)
@@ -122,7 +148,7 @@
             if ((id === m.beginning && p.isForumPost === true && 'title' in p)
                     || (id === m.shared && 'accessibleTitle' in p && 'title' in p)
                     || ((id === m.gridHeader || id === m.listBody) && 'title' in p && 'hasUnreads' in p))
-                return h(Title, {key: element.key, element});
+                return h(Title, {key: element.key, element, inlineToggle: id === m.beginning});
             if (id === m.preview && 'lineClamp' in p && 'children' in p)
                 return h(Preview, {key: element.key, element});
             return element;
