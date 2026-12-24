@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.CookieStore;
 import io.github.wxmyyds.discordautotranslate.core.HookCleanup;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
 import io.github.wxmyyds.discordautotranslate.versions.DiscordVersion;
@@ -259,6 +260,7 @@ public class ModuleEntry extends XposedModule {
         try {
             ModuleResources.attach(this);
             ProjectLog.attach(this::log);
+            CookieStore.shared().attachFile(new java.io.File(codeCache, "dat_cookies.json"));
             HookConfiguration.activate(config);
             StructurableTextFactory.init(cl, config);
             Scheduler.MainThread.install();
@@ -340,6 +342,8 @@ public class ModuleEntry extends XposedModule {
             StateStore.get().onNewGeneration();
             HookBridge.get().reset();
             TranslationCache.reset();
+            CookieStore.shared().clearMemory();
+            CookieStore.shared().attachFile(null);
             ForumHooks.reset();
             RerenderRegistry.clear();
             StructurableTextFactory.reset();

@@ -148,15 +148,22 @@ public final class Http {
 
     private final int timeoutMs;
     private final ConnectionFactory connections;
+    @Nullable
+    private final CookieStore cookieStore;
 
     public Http(int timeoutMs) {
-        this(timeoutMs, url -> (HttpURLConnection) url.openConnection());
+        this(timeoutMs, url -> (HttpURLConnection) url.openConnection(), CookieStore.shared());
     }
 
     /** JVM tests inject fake connections into the same production transport. */
     Http(int timeoutMs, ConnectionFactory connections) {
+        this(timeoutMs, connections, null);
+    }
+
+    Http(int timeoutMs, ConnectionFactory connections, @Nullable CookieStore cookieStore) {
         this.timeoutMs = Math.max(1000, timeoutMs);
         this.connections = connections;
+        this.cookieStore = cookieStore;
     }
 
     public Response postJson(String url, String jsonBody, Headers headers, Request request,
@@ -177,7 +184,8 @@ public final class Http {
         int status = 0;
         try {
             request.checkCancelled();
-            conn = connections.open(new URL(url));
+            URL targetUrl = new URL(url);
+            conn = connections.open(targetUrl);
             request.attach(conn);
             request.checkCancelled();
             conn.setRequestMethod(method);
@@ -189,6 +197,12 @@ public final class Http {
                 conn.setRequestProperty("Content-Type", contentType);
             }
             conn.setRequestProperty("Accept", decoder.acceptType());
+            if (cookieStore != null && (headers == null || headers.get("Cookie") == null)) {
+                String cookieHeader = cookieStore.cookieHeader(targetUrl);
+                if (cookieHeader != null) {
+                    conn.setRequestProperty("Cookie", cookieHeader);
+                }
+            }
             if (headers != null) {
                 for (String[] pair : headers.pairs) {
                     conn.setRequestProperty(pair[0], pair[1]);
@@ -208,6 +222,9 @@ public final class Http {
             }
             request.checkCancelled();
             status = conn.getResponseCode();
+            if (cookieStore != null) {
+                cookieStore.saveFromResponse(targetUrl, conn.getHeaderFields());
+            }
             request.checkCancelled();
             ProjectLog.info("api.http.response httpStatus=" + status);
             boolean success = status >= 200 && status < 300;
