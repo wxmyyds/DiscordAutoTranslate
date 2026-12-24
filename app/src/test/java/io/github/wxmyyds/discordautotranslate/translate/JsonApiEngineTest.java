@@ -820,13 +820,13 @@ public class JsonApiEngineTest {
     @Test
     public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
-        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> requestContentType = new AtomicReference<>();
         AtomicReference<String> userAgent = new AtomicReference<>();
         AtomicReference<String> acceptLanguage = new AtomicReference<>();
         FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
             @Override public void setRequestProperty(String key, String value) {
                 super.setRequestProperty(key, value);
-                if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
+                if ("Content-Type".equalsIgnoreCase(key)) requestContentType.set(value);
                 if ("User-Agent".equalsIgnoreCase(key)) userAgent.set(value);
                 if ("Accept-Language".equalsIgnoreCase(key)) acceptLanguage.set(value);
             }
@@ -842,7 +842,7 @@ public class JsonApiEngineTest {
         String result = engine.translate("Hello world");
         assertEquals("你好世界", result);
         assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
-        assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
+        assertEquals("application/x-www-form-urlencoded; charset=utf-8", requestContentType.get());
         assertEquals(GoogleTranslate.WEB_USER_AGENT, userAgent.get());
         assertEquals(GoogleTranslate.WEB_ACCEPT_LANGUAGE, acceptLanguage.get());
         String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
