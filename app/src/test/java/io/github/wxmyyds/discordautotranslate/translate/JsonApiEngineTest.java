@@ -313,7 +313,7 @@ public class JsonApiEngineTest {
                 responsesCompleted(0, secret)};
         String[] messages = {
                 "流式响应不完整：未收到结束事件（response.completed）",
-                "响应不是完整合法 JSON",
+                "流式事件不是 JSON 对象",
                 "响应不是完整合法 JSON",
                 "服务返回流式错误事件",
                 "服务返回流式错误事件",
