@@ -135,8 +135,8 @@ public class CookieStoreTest {
         Http http = new Http(1000, url -> new FakeCookieConnection(url, responseHeaders, sentHeaders), store);
 
         // Request 1: receives Set-Cookie from response
-        http.postForm(Config.GOOGLE_WEB_ENDPOINT, "q=hi", new Http.Headers(),
-                new Http.Request(), GoogleTranslate.createWebDecoder());
+        GoogleTranslate.WebRequest web1 = new GoogleTranslate.WebRequest("hi", "zh-CN");
+        http.postForm(Config.GOOGLE_WEB_ENDPOINT, web1.form, new Http.Headers(), new Http.Request(), web1.decoder);
         assertFalse(sentHeaders.containsKey("Cookie"));
 
         // Request 2 (from a fresh CookieStore reloaded from disk): automatically sends persisted Cookie
@@ -145,15 +145,15 @@ public class CookieStoreTest {
         sentHeaders.clear();
         responseHeaders.clear();
         Http http2 = new Http(1000, url -> new FakeCookieConnection(url, responseHeaders, sentHeaders), reloaded);
-        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, "q=hi", new Http.Headers(),
-                new Http.Request(), GoogleTranslate.createWebDecoder());
+        GoogleTranslate.WebRequest web2 = new GoogleTranslate.WebRequest("hi", "zh-CN");
+        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, web2.form, new Http.Headers(), new Http.Request(), web2.decoder);
         assertEquals("NID=persisted", sentHeaders.get("Cookie"));
 
         // Request 3: explicit Cookie header takes precedence
         sentHeaders.clear();
         Http.Headers explicit = new Http.Headers().add("Cookie", "CUSTOM=1");
-        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, "q=hi", explicit,
-                new Http.Request(), GoogleTranslate.createWebDecoder());
+        GoogleTranslate.WebRequest web3 = new GoogleTranslate.WebRequest("hi", "zh-CN");
+        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, web3.form, explicit, new Http.Request(), web3.decoder);
         assertEquals("CUSTOM=1", sentHeaders.get("Cookie"));
     }
 

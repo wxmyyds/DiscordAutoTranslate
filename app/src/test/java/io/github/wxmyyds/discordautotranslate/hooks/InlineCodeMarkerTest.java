@@ -190,6 +190,34 @@ public class InlineCodeMarkerTest {
         reject(styled, "<x1><ke</x1><x2>ep9/></x2>", ContentNodes.RejectionReason.RETAINED_MARKER);
     }
 
+    @Test public void reservedFragmentsStopAtNativeAnchorsButNotAtAdjacentStyles() {
+        String url = "https://example.invalid/page";
+        Object[] anchors = {new InlineCodeContentNode("private"), new UserMentionContentNode("user"),
+                new LinkContentNode(list(text(url)), new Object()), new CustomEmojiContentNode(42L, ":party:")};
+        String[] values = {"<keep1/>", "<keep1/>", url, ":party:"};
+        StrongContentNode first = new StrongContentNode(list(text("First")));
+        EmphasisContentNode second = new EmphasisContentNode(list(text("Second")));
+        for (int i = 0; i < anchors.length; i++) {
+            ContentTree tree = tree(first, anchors[i], second);
+            String reply = "<x1><ke</x1>" + values[i] + "<x2>ep9/></x2>";
+            List<Object> out = ContentNodes.replaceChecked(tree, reply);
+            assertSame(anchors[i], out.get(1));
+            assertEquals("<ke", content(((StrongContentNode) out.get(0)).getContent().get(0)));
+            assertEquals("ep9/>", content(((EmphasisContentNode) out.get(2)).getContent().get(0)));
+        }
+        ContentTree urlChunk = tree(text("First\n\n" + url + "\n\nSecond"));
+        String reply = "<ke\n\n" + url + "\n\nep9/>";
+        assertEquals(reply, content(ContentNodes.replaceChecked(urlChunk, reply).get(0)));
+        // An actual space between fragments is not equivalent to trimming both ranges into contact.
+        TextContentNode space = text(" ");
+        assertSame(space, ContentNodes.replaceChecked(tree(first, space, second),
+                "<x1><ke </x1> <x2> ep9/></x2>").get(1));
+        // Trimming the two translated ranges assembles a reserved prefix only at reconstruction.
+        reject(tree(first, second), "<x1><ke </x1><x2> ep9/></x2>", ContentNodes.RejectionReason.RETAINED_MARKER);
+        reject(tree(anchors[0], first, second), "<keep1/><x1><ke </x1><x2> ep9/></x2>",
+                ContentNodes.RejectionReason.RETAINED_MARKER);
+    }
+
     public static final class GetterFixture {
         public static final class InlineCodeContentNode {
             int reads;

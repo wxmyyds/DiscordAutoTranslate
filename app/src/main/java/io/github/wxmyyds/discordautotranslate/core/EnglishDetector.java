@@ -37,7 +37,7 @@ public final class EnglishDetector {
         if (rawText == null || rawText.trim().isEmpty()) {
             return new Verdict(false, Reason.EMPTY);
         }
-        String text = RetainedNodeMarkers.maskedForDetection(rawText).replaceAll("https?://\\S+", " ")
+        String text = TranslationMarkers.maskedForDetection(rawText).replaceAll("https?://\\S+", " ")
                 .replaceAll("`[^`]*`", " ")
                 .replaceAll(":([A-Za-z0-9_]+):", " ");
 

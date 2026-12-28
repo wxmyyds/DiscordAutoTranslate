@@ -110,13 +110,12 @@ public final class JsonApiEngine implements Scheduler.Engine {
             throws Exception {
         final Http.Response resp;
         if (Config.PROTOCOL_GOOGLE_WEB.equals(cfg.protocol)) {
-            String form = GoogleTranslate.webFormBody(text, cfg.targetLang);
+            GoogleTranslate.WebRequest web = new GoogleTranslate.WebRequest(text, cfg.targetLang);
             headers.add("User-Agent", GoogleTranslate.WEB_USER_AGENT);
             headers.add("Accept", GoogleTranslate.WEB_ACCEPT);
             headers.add("Accept-Language", GoogleTranslate.WEB_ACCEPT_LANGUAGE);
             request.checkCancelled();
-            resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, form, headers, request,
-                    GoogleTranslate.createWebDecoder());
+            resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, web.form, headers, request, web.decoder);
         } else if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
             String body = GoogleTranslate.apiJsonBody(text, cfg.targetLang);
             String url = GoogleTranslate.apiEndpoint(cfg.googleApiKey);

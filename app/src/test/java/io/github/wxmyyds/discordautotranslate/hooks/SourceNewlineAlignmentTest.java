@@ -251,6 +251,16 @@ public class SourceNewlineAlignmentTest {
     }
 
     @Test
+    public void multilineStyleMustKeepItsOwnLinesAndCannotAbsorbThePrecedingPlainSlot() {
+        ContentTree tree = compiled(list(text("Before "),
+                new StrongContentNode(list(text("first\nsecond"))), text(" after")));
+        rejected(tree, "之前 <x1>一二</x1> 之后", ContentNodes.RejectionReason.LINE_COUNT);
+        rejected(tree, "<x1>之前一\n二</x1> 之后", ContentNodes.RejectionReason.PARAGRAPH_MISSING);
+        List<Object> out = replaced(tree, "之前 <x1>一\n二</x1> 之后");
+        assertEquals("之前 <x1>一\n二</x1> 之后", extracted(compiled(out)));
+    }
+
+    @Test
     public void styleBoundedPlainRunStillRejectsMergedOrExtraLine() {
         ContentTree tree = compiled(list(new StrongContentNode(list(text("heading"))),
                 text("\n"), text("first\ncontinuation"), text("\n"), text("second"),

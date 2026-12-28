@@ -459,21 +459,26 @@ public class TranslationScopeBridgeTest {
             ctor.set(null, PrimitiveStructurableText.class.getDeclaredConstructor(String.class));
             String version = ((Config.Snapshot) bridgeField("config").get(bridge)).version();
             TranslationCache.get().put(Scheduler.contentHash("Post title", version), "标题");
-            TranslationCache.get().put(Scheduler.contentHash("Post preview", version), "预览");
+            // One ordinary comparison in a visible preview must not invalidate the whole forum card.
+            String preview = "Please check whether 0 < x < 10 before continuing.";
+            String translatedPreview = "请先检查 0 < x < 10。";
+            TranslationCache.get().put(Scheduler.contentHash(preview, version), translatedPreview);
             TranslationCache.get().put(Scheduler.contentHash("Edited preview", version), "编辑后");
             JSONObject detail = new JSONObject().put("thread", ROW).put("guild", OTHER_ROW)
                     .put("list", false).put("action", "bind").put("texts", new JSONArray().put("Post title"));
             JSONObject list = new JSONObject(detail.toString()).put("list", true);
-            list.getJSONArray("texts").put("Post preview");
+            list.getJSONArray("texts").put(preview);
             assertEquals("标题", new JSONObject(ForumBinding.handle(detail)).getJSONArray("texts").getString(0));
-            assertEquals("预览", new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").getString(1));
+            JSONArray displayed = new JSONObject(ForumBinding.handle(list)).getJSONArray("texts");
+            assertEquals("标题", displayed.getString(0));
+            assertEquals(translatedPreview, displayed.getString(1));
             ForumBinding.handle(detail);
             list.put("action", "click");
             assertEquals(list.getJSONArray("texts").toString(),
                     new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").toString());
             assertEquals("Post title", new JSONObject(ForumBinding.handle(detail.put("action", "read")))
                     .getJSONArray("texts").getString(0));
-            assertEquals("预览", new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").getString(1));
+            assertEquals(translatedPreview, new JSONObject(ForumBinding.handle(list)).getJSONArray("texts").getString(1));
             JSONObject edited = new JSONObject(list.toString()).put("action", "bind");
             edited.getJSONArray("texts").put(1, "Edited preview");
             assertEquals("编辑后", new JSONObject(ForumBinding.handle(edited)).getJSONArray("texts").getString(1));

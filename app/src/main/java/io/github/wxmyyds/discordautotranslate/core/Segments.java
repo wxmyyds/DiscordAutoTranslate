@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * 单一文本翻译输入的防损坏校验（含格式与保留叶节点定位标记）。
  *
  * <p>引擎与渲染层共用 {@link #hasSegmentMarkers} 拒绝残留分段标记，
- * 不解析、剥离或修复标记。{@link #plainTextViolation} 还检查空文本、
+ * 不修复损坏的标记。{@link #plainTextViolation} 还检查空文本、
  * 包装标签、模板占位符与长度比例异常，不把损坏内容送进节点树。</p>
  */
 public final class Segments {
@@ -60,11 +60,16 @@ public final class Segments {
         if (PLACEHOLDER_RUN.matcher(translated).find()) {
             return "译文含模板占位符";
         }
-        if (!RetainedNodeMarkers.matchesSource(translated, source)) {
-            return "保留节点定位标记无效";
+        try {
+            TranslationMarkers expected = TranslationMarkers.parse(source);
+            TranslationMarkers actual = TranslationMarkers.parse(translated);
+            if (!expected.retained.equals(actual.retained)) return "保留节点定位标记无效";
+            if (!expected.stylePositions.equals(actual.stylePositions)) return "样式标记无效";
+        } catch (TranslationMarkers.Invalid invalid) {
+            return invalid.getMessage();
         }
-        String sourceWithoutKeep = RetainedNodeMarkers.withoutMarkers(source);
-        String translationWithoutKeep = RetainedNodeMarkers.withoutMarkers(translated);
+        String sourceWithoutKeep = TranslationMarkers.withoutMarkers(source);
+        String translationWithoutKeep = TranslationMarkers.withoutMarkers(translated);
         if (translationWithoutKeep.trim().isEmpty()) return "译文为空";
         int n = sourceWithoutKeep.length();
         if (n >= 40) {

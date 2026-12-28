@@ -151,6 +151,20 @@ public class ContentRejectionTest {
                 Arrays.asList(new TextContentNode("Original")))), "<x1>译文</x1>", CONTAINER_CONSTRUCTOR);
     }
 
+    @Test public void reorderedChildrenAreNotPublishedWhenTheLastContainerCannotBeCopied() {
+        ContentNodeTestProfile.activate(ContentNodesTest.class, BrokenContainerFixture.class);
+        TextContentNode first = new TextContentNode("First");
+        BrokenContainerFixture.StrongContentNode broken =
+                new BrokenContainerFixture.StrongContentNode(Arrays.asList(first));
+        LinkContentNode second = new LinkContentNode(Arrays.asList(new TextContentNode("Second")), new Object());
+        List<?> source = Arrays.asList(broken, second);
+        rejected(source, "<x2>第二</x2><x1>第一</x1>", CONTAINER_CONSTRUCTOR);
+        assertSame(broken, source.get(0));
+        assertSame(second, source.get(1));
+        assertSame(first, broken.getContent().get(0));
+        assertEquals("First", first.getContent());
+    }
+
     @Test public void completeRepeatedLinkAndEmojiPlanStillRebuildsWithoutChangingInputs() {
         String url = "https://repeat.invalid";
         List<?> source = Arrays.asList(

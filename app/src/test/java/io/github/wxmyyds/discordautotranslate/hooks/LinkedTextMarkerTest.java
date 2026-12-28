@@ -3,11 +3,15 @@ package io.github.wxmyyds.discordautotranslate.hooks;
 import static org.junit.Assert.*;
 
 import io.github.wxmyyds.discordautotranslate.core.ContentTree;
+import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
+import io.github.wxmyyds.discordautotranslate.core.Http;
+import io.github.wxmyyds.discordautotranslate.core.Segments;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.*;
 import io.github.wxmyyds.discordautotranslate.hooks.EmojiAnchorTest.CustomEmojiContentNode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.After;
 import org.junit.Before;
@@ -28,6 +32,12 @@ public class LinkedTextMarkerTest {
     private static String extract(ContentTree tree) { return TextExtractor.extractTree(tree).text; }
     private static String content(Object node) { return ((TextContentNode) node).getContent(); }
     private static String label(Object node) { return content(((LinkContentNode) node).getContent().get(0)); }
+    private static String decodeWeb(String source, String wire) throws Exception {
+        Http.ResponseDecoder decoder = new GoogleTranslate.WebRequest(source, "zh-CN").decoder;
+        String body = "[[[" + org.json.JSONObject.quote(wire) + "]]]";
+        for (int i = 0; i < body.length(); i++) decoder.accept(body.charAt(i));
+        return decoder.finish();
+    }
     private static void reject(ContentTree tree, String response, ContentNodes.RejectionReason reason) {
         ContentNodes.Rejection rejection = assertThrows(ContentNodes.Rejection.class,
                 () -> ContentNodes.replaceChecked(tree, response));
@@ -125,6 +135,25 @@ public class LinkedTextMarkerTest {
         assertSame(link, out.get(1));
     }
 
+    @Test public void repeatedBoldNumbersBeforeStandaloneUrlKeepStyleAndLink() throws Exception {
+        String sourceText = String.join(" - ", Collections.nCopies(5, "Rate 1.5 , Speed 2.0 , Capacity 2048"));
+        String translatedText = String.join(" - ", Collections.nCopies(5, "比率 1.5、速度 2.0、容量 2048"));
+        String url = "https://example.org/details";
+        LinkContentNode originalLink = link(new Object(), text(url));
+        ContentTree tree = tree(new StrongContentNode(list(text(sourceText))), text("\n"), originalLink);
+        String source = extract(tree);
+        assertEquals("<x1>" + sourceText + "</x1>\n " + url + " ", source);
+
+        String wire = "<span id=\"1\"> " + translatedText + " </span>\n <span k=\"1000000\"></span>";
+        String translated = decodeWeb(source, wire);
+        assertEquals("<x1>" + translatedText + "</x1>\n " + url, translated);
+        assertNull(Segments.plainTextViolation(translated, source));
+        List<Object> out = ContentNodes.replaceChecked(tree, translated);
+        assertEquals(translatedText, content(((StrongContentNode) out.get(0)).getContent().get(0)));
+        assertEquals("\n", content(out.get(1)));
+        assertSame(originalLink, out.get(2));
+    }
+
     @Test public void labelWithEmojiAndInlineCodePreservesNativeChildren() {
         CustomEmojiContentNode emoji = new CustomEmojiContentNode(42L, ":party:");
         InlineCodeContentNode code = new InlineCodeContentNode("private");
@@ -184,7 +213,169 @@ public class LinkedTextMarkerTest {
         assertEquals("参阅 <x1>本指南</x1> 现在", extract(ContentTree.compile(out)));
     }
 
-    @Test public void completeStyleSequenceRejectsMissingDuplicateExtraReorderedAndMalformedTags() {
+    @Test public void sameLinePermutationRebuildsSiblingsInTranslationOrderWithTheirOwnMetadata() {
+        Object context = new Object();
+        LinkContentNode first = link(context, text("first"));
+        StrongContentNode second = new StrongContentNode(list(text("second")));
+        List<Object> children = list(text("See "), first, text(" and "), second, text(" now"));
+        ContentTree tree = tree(new ParagraphContentNode(children));
+        String reply = "参阅 <x2>第二</x2> 和 <x1>第一</x1> 现在";
+        List<Object> out = ContentNodes.replaceChecked(tree, reply);
+        List<Object> reordered = ((ParagraphContentNode) out.get(0)).getContent();
+        assertEquals("第二", content(((StrongContentNode) reordered.get(1)).getContent().get(0)));
+        assertEquals("第一", label(reordered.get(3)));
+        assertSame(context, ((LinkContentNode) reordered.get(3)).component2());
+        // A fresh capture assigns new ids by occurrence, not by the previous translation's ids.
+        assertEquals("参阅 <x1>第二</x1> 和 <x2>第一</x2> 现在", extract(ContentTree.compile(out)));
+        assertSame(first, children.get(1));
+        assertSame(second, children.get(3));
+        assertEquals("See <x1>first</x1> and <x2>second</x2> now", extract(tree));
+    }
+
+    @Test public void threeWayCycleAndPlainSlotMovementFollowTheOutputRatherThanSourceOrder() throws Exception {
+        Object context = new Object();
+        ContentTree tree = tree(text("Read"), link(context, text("one")), text("and"),
+                new StrongContentNode(list(text("two"))), text("then"),
+                new EmphasisContentNode(list(text("three"))));
+        String wire = "<span id=\"2\"> 乙 </span>和<span id=\"3\">丙</span>"
+                + "之后参阅<span id=\"1\">甲</span>。";
+        String translated = decodeWeb(extract(tree), wire);
+        assertNull(Segments.plainTextViolation(translated, extract(tree)));
+        List<Object> out = ContentNodes.replaceChecked(tree, translated);
+        assertEquals("乙", content(((StrongContentNode) out.get(0)).getContent().get(0)));
+        assertEquals("和", content(out.get(1)));
+        assertEquals("丙", content(((EmphasisContentNode) out.get(2)).getContent().get(0)));
+        assertEquals("之后参阅", content(out.get(3)));
+        assertEquals("甲", label(out.get(4)));
+        assertSame(context, ((LinkContentNode) out.get(4)).component2());
+        assertEquals("。", content(out.get(5)));
+        assertEquals("Read<x1>one</x1>and<x2>two</x2>then<x3>three</x3>", extract(tree));
+    }
+
+    @Test public void movedPlainTextUsesItsNewSideOfTheStyleForSpacing() {
+        ContentTree source = tree(text("Before "), link(new Object(), text("guide")));
+        List<Object> out = ContentNodes.replaceChecked(source, "<x1>Guide</x1> first");
+        assertEquals("Guide", label(out.get(0)));
+        assertEquals(" first", content(out.get(1)));
+        assertEquals("Before <x1>guide</x1>", extract(source));
+    }
+
+    @Test public void ideographicSpaceCannotReplaceMissingPlainText() {
+        ContentTree tree = tree(text("Never "), new StrongContentNode(list(text("delete"))),
+                text(" "), link(new Object(), text("files")));
+        assertEquals("Never <x1>delete</x1> <x2>files</x2>", extract(tree));
+        reject(tree, "<x1>删除</x1>\u3000<x2>文件</x2>", ContentNodes.RejectionReason.PARAGRAPH_MISSING);
+        reject(tree(text("Before"), new InlineCodeContentNode("native"), text("After")),
+                "\u3000<keep1/>之后", ContentNodes.RejectionReason.PARAGRAPH_MISSING);
+    }
+
+    @Test public void movedNestedStylesKeepOneWordSeparatorAndTheirLinkContext() {
+        Object context = new Object();
+        ContentTree tree = tree(link(context, new StrongContentNode(list(text("red"))), text(" car")));
+        assertEquals("<x1>red</x1> <x2>car</x2>", extract(tree));
+        List<Object> out = ContentNodes.replaceChecked(tree, "<x2>coche</x2> <x1>rojo</x1>");
+        LinkContentNode rebuilt = (LinkContentNode) out.get(0);
+        assertSame(context, rebuilt.component2());
+        assertEquals("coche ", content(rebuilt.getContent().get(0)));
+        assertEquals("rojo", content(((StrongContentNode) rebuilt.getContent().get(1)).getContent().get(0)));
+        assertEquals("<x1>coche</x1> <x2>rojo</x2>", extract(ContentTree.compile(out)));
+        assertEquals("<x1>red</x1> <x2>car</x2>", extract(tree));
+    }
+
+    @Test public void movedPlainSlotDoesNotDuplicateAStandaloneSpace() {
+        TextContentNode space = text(" ");
+        ContentTree tree = tree(new StrongContentNode(list(text("red"))), space, text("car"));
+        List<Object> out = ContentNodes.replaceChecked(tree, "coche <x1>rojo</x1>");
+        assertEquals("coche", content(out.get(0)));
+        assertSame(space, out.get(1));
+        assertEquals("coche <x1>rojo</x1>", extract(ContentTree.compile(out)));
+    }
+
+    @Test public void multiSlotLinkDoesNotClaimAnAdjacentSiblingsMovedPlainGap() {
+        Object context = new Object();
+        ContentTree tree = tree(link(context, text("Read "), new StrongContentNode(list(text("now:")))),
+                new StrongContentNode(list(text("red"))), text(" car"));
+        assertEquals("<x1>Read</x1> <x2>now:</x2><x3>red</x3> car", extract(tree));
+        String reply = "<x1>Lee</x1> <x2>ahora:</x2> coche <x3>rojo</x3>";
+        List<Object> out = ContentNodes.replaceChecked(tree, reply);
+        assertSame(context, ((LinkContentNode) out.get(0)).component2());
+        assertEquals(" coche ", content(out.get(1)));
+        assertEquals(reply, extract(ContentTree.compile(out)));
+        assertNull(ContentNodes.replacePlanned(tree, reply + " extra"));
+        assertNull(ContentNodes.replacePlanned(tree,
+                "<x1>Lee</x1> <x3>rojo</x3> coche <x2>ahora:</x2>"));
+    }
+
+    @Test public void movedPlainAtItemStartKeepsSpacingButNeverTakesTheBulletOrLineBreak() {
+        List<Object> item = list(new StrongContentNode(list(text("red"))), text(" car"));
+        ContentTree tree = tree(new BulletListContentNode(3L, true, Arrays.asList(item, item)));
+        assertEquals("\n• <x1>red</x1> car\n• <x2>red</x2> car", extract(tree));
+        List<Object> out = ContentNodes.replaceChecked(tree, "3. coche <x1>rojo</x1>\n4. auto <x2>rojo</x2>");
+        BulletListContentNode rebuilt = (BulletListContentNode) out.get(0);
+        assertEquals(Long.valueOf(3L), rebuilt.component1());
+        assertTrue(rebuilt.component2());
+        assertEquals("coche ", content(rebuilt.getItems().get(0).get(0)));
+        assertEquals("auto ", content(rebuilt.getItems().get(1).get(0)));
+        assertEquals("\n• coche <x1>rojo</x1>\n• auto <x2>rojo</x2>", extract(ContentTree.compile(out)));
+        assertNull(ContentNodes.replacePlanned(tree, "• coche <x1>rojo</x1>\n• auto\n<x2>rojo</x2>"));
+        assertNull(ContentNodes.replacePlanned(tree, "• coche <x1>rojo</x1>\n\n• auto <x2>rojo</x2>"));
+    }
+
+    @Test public void movedPlainAtItemEndCannotTakeTheNextItemsLineBreak() {
+        ContentTree tree = tree(new BulletListContentNode(null, false, Arrays.asList(
+                list(text("Read "), link(new Object(), text("guide"))),
+                list(new StrongContentNode(list(text("Next")))))));
+        List<Object> out = ContentNodes.replaceChecked(tree, "• <x1>Guía</x1> primero\n• <x2>Luego</x2>");
+        assertEquals("\n• <x1>Guía</x1> primero\n• <x2>Luego</x2>", extract(ContentTree.compile(out)));
+        assertNull(ContentNodes.replacePlanned(tree, "• <x1>Guía</x1> pri\nmero\n• <x2>Luego</x2>"));
+    }
+
+    @Test public void sharedLinksAndWhitespaceRemainOccurrenceBased() {
+        LinkContentNode shared = link(new Object(), text("same"));
+        TextContentNode space = text(" ");
+        ContentTree source = tree(shared, space, shared);
+        List<Object> out = ContentNodes.replaceChecked(source, "<x2>二</x2> <x1>一</x1>");
+        assertEquals("二", label(out.get(0)));
+        assertSame(space, out.get(1));
+        assertEquals("一", label(out.get(2)));
+        assertEquals("same", label(shared));
+    }
+
+    @Test public void siblingPermutationCannotBorrowAnotherBlockLineOrAnchorInterval() {
+        LinkContentNode a = link(new Object(), text("A"));
+        StrongContentNode b = new StrongContentNode(list(text("B")));
+        String swapped = "<x2>乙</x2><x1>甲</x1>";
+        assertNull(ContentNodes.replacePlanned(tree(new ParagraphContentNode(list(a)),
+                new ParagraphContentNode(list(b))), swapped));
+        assertNull(ContentNodes.replacePlanned(tree(a, text("\n"), b), "<x2>乙</x2>\n<x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, b), "<x2>乙</x2>\n<x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, new InlineCodeContentNode("hidden"), b),
+                "<x2>乙</x2><keep1/><x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, new CustomEmojiContentNode(1L, ":a:"), b),
+                "<x2>乙</x2>:a:<x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, link(new Object(), text("https://example.org")), b),
+                "<x2>乙</x2>https://example.org<x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, text("and"), b), swapped));
+        assertNull(ContentNodes.replacePlanned(tree(a, b), "extra" + swapped));
+        assertNull(ContentNodes.replacePlanned(tree(a, b), "<x2>乙\n丙</x2><x1>甲</x1>"));
+    }
+
+    @Test public void listPrefixStaysAtItemStartWhenTheFirstStyleMoves() {
+        LinkContentNode a = link(new Object(), text("A"));
+        StrongContentNode b = new StrongContentNode(list(text("B")));
+        ContentTree source = tree(new BulletListContentNode(3L, true, Arrays.asList(
+                list(a, text("and"), b), list(a))));
+        List<Object> out = ContentNodes.replaceChecked(source,
+                "3. <x2>乙</x2>和<x1>甲</x1>\n4. <x3>另一项</x3>");
+        BulletListContentNode rebuilt = (BulletListContentNode) out.get(0);
+        assertEquals(Long.valueOf(3L), rebuilt.component1());
+        assertEquals("甲", label(rebuilt.getItems().get(0).get(2)));
+        assertEquals("另一项", label(rebuilt.getItems().get(1).get(0)));
+        assertNull(ContentNodes.replacePlanned(source,
+                "3. <x3>另一项</x3>和<x2>乙</x2>\n4. <x1>甲</x1>"));
+    }
+
+    @Test public void completeStyleSequenceRejectsMissingDuplicateExtraAndMalformedTags() {
         ContentTree tree = tree(text("See "), link(new Object(), text("first")), text(" and "),
                 new StrongContentNode(list(text("second"))), text(" now"));
         String source = "See <x1>first</x1> and <x2>second</x2> now";
@@ -198,7 +389,6 @@ public class LinkedTextMarkerTest {
                 "参阅 <x1>第一</x1> 和 <x2>第二</x2><x3>额外</x3> 现在",
                 "参阅 <x9>额外</x9><x1>第一</x1> 和 <x2>第二</x2> 现在",
                 "参阅 <x1>第一</x1> 和 <x9>额外</x9><x2>第二</x2> 现在",
-                "参阅 <x2>第二</x2> 和 <x1>第一</x1> 现在",
                 "参阅 <x1><x2>第二</x2>第一</x1> 现在",
                 "参阅 <x1>第一<x2>第二</x1></x2> 现在",
                 "参阅 <x01>第一</x01> 和 <x2>第二</x2> 现在",

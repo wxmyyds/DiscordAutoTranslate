@@ -9,8 +9,6 @@ import org.json.JSONObject;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 传统翻译协议（Google 网页端免 Key 接口 / Google Cloud Translation v2 API）。
@@ -30,25 +28,7 @@ public final class GoogleTranslate {
     public static final String WEB_ACCEPT = "application/json, text/plain, */*";
     public static final String WEB_ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8";
 
-    /**
-     * 仅作用于 Google 传统翻译请求/响应层的内部标记编解码：
-     * Google 会把英文单词 {@code keep} 翻译成「保持」（如 {@code <keep8/>} → {@code <保持8/>}），
-     * 因此在发给 Google 前编码为无英文语义的 {@code <kN/>}，响应解码时还原为 {@code <keepN/>}。
-     */
-    private static final Pattern KEEP_MARKER = Pattern.compile("<keep([1-9][0-9]*)/>");
-    private static final Pattern GOOGLE_KEEP_MARKER = Pattern.compile("<k([1-9][0-9]*)/>");
-
     private GoogleTranslate() {}
-
-    static String encodeMarkers(String text) {
-        return KEEP_MARKER.matcher(text).replaceAll("<k$1/>");
-    }
-
-    static String decodeMarkers(String text) {
-        Matcher matcher = GOOGLE_KEEP_MARKER.matcher(text);
-        if (!matcher.find()) return text;
-        return matcher.replaceAll("<keep$1/>");
-    }
 
     /** 将设置页保存的目标语言值映射为 Google 翻译语言代码；不识别的语言直接拒绝。 */
     public static String targetLanguageCode(@Nullable String targetLang) throws TranslationException {
@@ -88,14 +68,21 @@ public final class GoogleTranslate {
         }
     }
 
-    /** 构造 Google 网页端 {@code translate_a/single} 表单请求体（自动检测源语言）。 */
-    public static String webFormBody(String text, String targetLang) throws TranslationException {
-        if (text == null || text.trim().isEmpty()) {
-            throw new TranslationException("原文为空，无需翻译");
+    /** 一次网页请求只捕获一次 URL 位置，表单和对应的响应解码器共享这份映射。 */
+    public static final class WebRequest {
+        public final String form;
+        public final Http.ResponseDecoder decoder;
+
+        public WebRequest(String text, String targetLang) throws TranslationException {
+            if (text == null || text.trim().isEmpty()) {
+                throw new TranslationException("原文为空，无需翻译");
+            }
+            String tl = targetLanguageCode(targetLang);
+            GoogleWebMarkers markers = new GoogleWebMarkers(text);
+            form = "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
+                    + "&dt=t&dt=rm&q=" + encode(markers.wire);
+            decoder = new BufferDecoder(body -> extractWebText(body, markers));
         }
-        String tl = targetLanguageCode(targetLang);
-        return "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
-                + "&dt=t&dt=rm&q=" + encode(encodeMarkers(text));
     }
 
     /** 构造 Google Cloud Translation v2 JSON 请求体（省略 source 即自动检测）。 */
@@ -106,7 +93,7 @@ public final class GoogleTranslate {
         String tl = targetLanguageCode(targetLang);
         try {
             JSONObject body = new JSONObject();
-            body.put("q", encodeMarkers(text));
+            body.put("q", text);
             body.put("target", tl);
             body.put("format", "text");
             return body.toString();
@@ -123,18 +110,14 @@ public final class GoogleTranslate {
         return Config.GOOGLE_API_ENDPOINT + "?key=" + encode(apiKey.trim());
     }
 
-    /** 创建 Google 网页端响应解码器（拼接外层数组第 0 项中的每段译文）。 */
-    public static Http.ResponseDecoder createWebDecoder() {
-        return new BufferDecoder(GoogleTranslate::extractWebText);
-    }
-
     /** 创建 Google Cloud Translation v2 响应解码器。 */
     public static Http.ResponseDecoder createApiDecoder() {
         return new BufferDecoder(GoogleTranslate::extractApiText);
     }
 
     /** 解析 {@code translate_a/single} 返回的嵌套数组：{@code [[["译文","原文",...], ...], ...]}。 */
-    public static String extractWebText(String json) throws TranslationException {
+    static String extractWebText(String json, GoogleWebMarkers markers)
+            throws TranslationException {
         Object parsed = JsonPath.parse(json);
         if (!(parsed instanceof JSONArray)) {
             throw parseError("Google 网页翻译响应不是 JSON 数组");
@@ -161,7 +144,7 @@ public final class GoogleTranslate {
             }
             out.append((String) piece);
         }
-        return decodeMarkers(out.toString());
+        return markers.decode(out.toString());
     }
 
     /** 解析 Google Cloud Translation v2 响应：{@code {"data":{"translations":[{"translatedText":"..."}]}}}。 */
@@ -196,7 +179,7 @@ public final class GoogleTranslate {
             if (i > 0) out.append('\n');
             out.append((String) text);
         }
-        return decodeMarkers(out.toString());
+        return out.toString();
     }
 
     private static String encode(String value) {

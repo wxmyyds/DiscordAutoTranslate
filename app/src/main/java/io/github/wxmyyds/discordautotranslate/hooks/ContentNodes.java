@@ -7,13 +7,14 @@ import androidx.annotation.Nullable;
 import io.github.wxmyyds.discordautotranslate.core.BlankLines;
 import io.github.wxmyyds.discordautotranslate.core.ContentTree;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
-import io.github.wxmyyds.discordautotranslate.core.RetainedNodeMarkers;
+import io.github.wxmyyds.discordautotranslate.core.TranslationMarkers;
 import io.github.wxmyyds.discordautotranslate.core.Reflect;
 import io.github.wxmyyds.discordautotranslate.core.Segments;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 /**
@@ -22,7 +23,7 @@ import java.util.List;
  * <p>Hook 配置选择版本对应的文本转换入口。已核对的渲染器接受两类正文：
  * {@code AnnotatedStructurableText} 遍历 {@code List<ContentNode>}，
  * {@code PrimitiveStructurableText} 按纯文本渲染；其他类型会抛出异常。
- * 本类保留 Annotated 结构，只替换自然语言文本节点，其他结构节点原样保留。</p>
+ * 本类保留 Annotated 结构，按译序重建同行的完整行内节点，保留叶不变。</p>
  *
  * <p>节点重建策略由版本配置确定：保留公开 Kotlin data class 方法的版本用
  * {@code componentN()/copy(...)}；混淆节点通过 profile 的 {@code nodeConstructors}
@@ -109,20 +110,17 @@ public final class ContentNodes {
         String plain = normalize(translated);
         if (plain.isEmpty()) throw reject(RejectionReason.EMPTY_TRANSLATION);
         AlignmentPlan plan = buildPlan(tree);
-        List<String> parts = alignTranslation(plain, plan);
+        Replacement replacement = alignTranslation(plain, tree, plan);
+        List<String> parts = replacement.parts;
         if (parts.size() != targetCount) {
             throw new Rejection(RejectionReason.PART_COUNT, targetCount, parts.size());
         }
-        // Do not allow reserved fragments split across adjacent styled text slots to reach rendering.
-        if (RetainedNodeMarkers.hasReservedPrefix(String.join("", parts)))
-            throw reject(RejectionReason.RETAINED_MARKER);
-        // 按节点出现的位置分配片段，不能以实例身份为键：共享节点的后一次
-        // 空片段会覆盖前一次译文，造成文字全部消失但 emoji 仍保留。
-        Replacement replacement = new Replacement(parts);
+        // 位移以捕获的 occurrence 为键，不能以可能共享的宿主实例为键。
         List<Object> result = new ArrayList<>(tree.root.children.size());
         for (ContentTree.Node occurrence : tree.root.children) {
             result.add(rebuild(occurrence, replacement));
         }
+        replacement.finishTextRun();
         // 容器复制失败可能丢弃已重建的子节点；不得把其他已清空的文本节点
         // 作为部分成功的结果交给宿主，必须整棵树替换成功。
         if (replacement.next != targetCount) {
@@ -140,36 +138,38 @@ public final class ContentNodes {
     }
 
     private static final class Replacement {
-        final List<String> parts;
+        final List<String> parts = new ArrayList<>();
+        final IdentityHashMap<ContentTree.Node, ContentTree.Node> order = new IdentityHashMap<>();
+        // A moved unit may wrap its text in several single-child native containers.
+        final IdentityHashMap<ContentTree.Node, PlanToken> movedLeaves = new IdentityHashMap<>();
         int next;
 
-        Replacement(List<String> parts) {
-            this.parts = parts;
+        // Check exactly what will be rendered, including restored spaces, without rereading the host.
+        final StringBuilder text = new StringBuilder();
+        private int runStart;
+
+        /** Non-translatable text is either native whitespace or one or more URL anchors. */
+        void appendUntranslated(String value) {
+            boolean anchor = !BlankLines.isBlank(value);
+            if (anchor) finishTextRun();
+            text.append(value);
+            if (anchor) runStart = text.length();
+        }
+
+        void finishTextRun() {
+            if (runStart < text.length() && TranslationMarkers.hasReservedPrefix(text.substring(runStart)))
+                throw reject(RejectionReason.RETAINED_MARKER);
+            runStart = text.length();
         }
     }
 
     /**
      * 重建单个节点：递归处理子列表，并把命中的文本节点替换为译文。
      */
-    private static Object rebuild(ContentTree.Node occurrence, Replacement replacement) {
+    private static Object rebuild(ContentTree.Node position, Replacement replacement) {
+        ContentTree.Node occurrence = replacement.order.getOrDefault(position, position);
         Object node = occurrence.original;
         if (node == null) return null;
-        if (occurrence.kind == ContentTree.Kind.SEQUENCE) {
-            List<ContentTree.Node> children = occurrence.children;
-            List<Object> rebuiltChildren = new ArrayList<>(children.size());
-            boolean localChanged = false;
-            for (ContentTree.Node child : children) {
-                Object rebuiltChild = rebuild(child, replacement);
-                if (rebuiltChild != child.original) {
-                    localChanged = true;
-                }
-                rebuiltChildren.add(rebuiltChild);
-            }
-            if (!localChanged && !ContentTree.retainedStructureMatches(occurrence))
-                throw reject(RejectionReason.RETAINED_STRUCTURE_CHANGED);
-            return localChanged ? rebuiltChildren : node;
-        }
-
         ContentTree.Kind kind = occurrence.kind;
 
         // 按出现位置消费译文片段，同一实例在不同位置可以承载不同片段。
@@ -180,7 +180,7 @@ public final class ContentNodes {
             }
             int needed = occurrence.segmentCount;
             if (needed == 0) {
-                // 空白/空行结构节点：不参与翻译，原样保留。
+                replacement.appendUntranslated(original);
                 return node;
             }
             if (replacement.next + needed > replacement.parts.size()) {
@@ -191,27 +191,33 @@ public final class ContentNodes {
             // 段落分隔由原节点提供，不依赖模型是否保留。
             int lead = occurrence.leadingEnd;
             int tail = occurrence.trailingStart;
-            StringBuilder rebuilt = new StringBuilder();
-            rebuilt.append(original, 0, lead);
+            StringBuilder rebuilt = replacement.text;
+            int nodeStart = rebuilt.length();
+            PlanToken destination = replacement.movedLeaves.get(occurrence);
+            if (destination == null) rebuilt.append(original, 0, lead);
+            else rebuilt.append(destination.leading);
             for (int i = 0; i < occurrence.chunks.size(); i++) {
                 if (i > 0) rebuilt.append(occurrence.separators.get(i - 1));
                 String chunk = occurrence.chunks.get(i);
                 if (!occurrence.translatable.get(i)) {
-                    // 空白块或 URL 块不消费片段，原样保留（与计数口径一致）。
-                    rebuilt.append(chunk);
+                    replacement.appendUntranslated(chunk);
                     continue;
                 }
                 rebuilt.append(replacement.parts.get(replacement.next++));
             }
-            rebuilt.append(original, tail, original.length());
-            Object created = createTextNode(node, rebuilt.toString());
+            if (destination == null) rebuilt.append(original, tail, original.length());
+            else rebuilt.append(destination.trailing);
+            Object created = createTextNode(node, rebuilt.substring(nodeStart));
             if (created != null) {
                 return created;
             }
             throw reject(RejectionReason.TEXT_CONSTRUCTOR);
         }
 
-        if (kind != ContentTree.Kind.CONTAINER && kind != ContentTree.Kind.LIST) {
+        if (kind != ContentTree.Kind.CONTAINER && kind != ContentTree.Kind.LIST
+                && kind != ContentTree.Kind.SEQUENCE) {
+            if (kind == ContentTree.Kind.BREAK) replacement.text.append('\n');
+            else replacement.finishTextRun();
             if (!ContentTree.retainedStructureMatches(occurrence))
                 throw reject(RejectionReason.RETAINED_STRUCTURE_CHANGED);
             return node;
@@ -232,6 +238,7 @@ public final class ContentNodes {
                 throw reject(RejectionReason.RETAINED_STRUCTURE_CHANGED);
             return node;
         }
+        if (kind == ContentTree.Kind.SEQUENCE) return newChildren;
         Object rebuilt = copyWith(node, newChildren);
         if (rebuilt == null) throw reject(RejectionReason.CONTAINER_CONSTRUCTOR);
         return rebuilt;
@@ -363,107 +370,232 @@ public final class ContentNodes {
 
     // ---------------------------------------------------------------- 译文切分
 
-    static List<String> alignTranslation(String plain, AlignmentPlan plan) {
-        if (plan.groupIds.isEmpty()) throw reject(RejectionReason.NO_TRANSLATABLE_SEGMENTS);
+    /** One delimiter stream for styles and anchors. Ordinary text lies between delimiters. */
+    private static final class Delimiter {
+        final String before;
+        final TranslationMarkers.Span style; // null for an anchor or end of input
+        final PlanToken source;
+        int slot;
+        int styleId;
+        PlanToken movedPlain;
+
+        Delimiter(String before, TranslationMarkers.Span style, PlanToken source, int slot) {
+            this.before = before;
+            this.style = style;
+            this.source = source;
+            this.slot = slot;
+            this.styleId = style == null ? 0 : source.styleId;
+        }
+    }
+
+    private static Replacement alignTranslation(String plain, ContentTree tree, AlignmentPlan plan) {
         requireAnchorCounts(plain, plan.urls, RejectionReason.URL_COUNT);
         requireAnchorCounts(plain, plan.emojiAnchors, RejectionReason.EMOJI_COUNT);
-        if (!RetainedNodeMarkers.matchesExpected(plain, plan.retainedMarkers))
-            throw reject(RejectionReason.RETAINED_MARKER);
-        requireStyleMarkers(plain, plan);
-        if (plan.hasStyleMarkers()) {
-            return alignByStyleMarkers(plain, plan);
+        List<TranslationMarkers.Span> styles;
+        try {
+            styles = TranslationMarkers.matchPlan(plain, plan.styleMarkers, plan.retainedMarkers);
+        } catch (TranslationMarkers.Invalid invalid) {
+            throw reject(switch (invalid.fault) {
+                case STYLE_OPEN -> RejectionReason.STYLE_OPEN;
+                case STYLE_CLOSE -> RejectionReason.STYLE_CLOSE;
+                case STYLE_EMPTY -> RejectionReason.STYLE_EMPTY;
+                case RETAINED_MARKER -> RejectionReason.RETAINED_MARKER;
+                case ANCHOR_ORDER -> RejectionReason.ANCHOR_ORDER;
+            });
         }
-        return alignTokens(plain, plan);
-    }
 
-    // Recognize malformed reserved tags too; an exact-tag-only scan would let them reach Text.
-    private static final java.util.regex.Pattern STYLE_PREFIX =
-            java.util.regex.Pattern.compile("<\\s*/?\\s*x(?![A-Za-z_])",
-                    java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    /** The captured flat sequence must occur exactly once, with no nesting or extra reserved tags. */
-    private static void requireStyleMarkers(String plain, AlignmentPlan plan) {
-        java.util.regex.Matcher markers = STYLE_PREFIX.matcher(plain);
-        int styleId = 1;
-        boolean closing = false;
-        while (markers.find()) {
-            RejectionReason reason = closing ? RejectionReason.STYLE_CLOSE : RejectionReason.STYLE_OPEN;
-            if (styleId > plan.styleMarkers) throw reject(reason);
-            String expected = (closing ? "</x" : "<x") + styleId + ">";
-            if (!plain.startsWith(expected, markers.start())) throw reject(reason);
-            if (closing) styleId++;
-            closing = !closing;
-        }
-        if (closing) throw reject(RejectionReason.STYLE_CLOSE);
-        if (styleId <= plan.styleMarkers) throw reject(RejectionReason.STYLE_OPEN);
-    }
-
-    /**
-     * 按样式标记扫描译文：树序遍历令牌流，样式片段的译文取自
-     * {@code <xN>…</xN>} 之间，其余文本按标记间隔分配给相邻的普通片段。
-     * 任何标记缺失、错位或空内容都会拒绝整条回填。
-     */
-    private static List<String> alignByStyleMarkers(String plain, AlignmentPlan plan) {
-        List<String> parts = new ArrayList<>(
-                java.util.Collections.nCopies(plan.groupIds.size(), ""));
-        List<Integer> pending = new ArrayList<>();
+        List<Delimiter> delimiters = new ArrayList<>();
         int cursor = 0;
-        for (PlanToken t : plan.tokens) {
-            if (t.anchor != null) {
-                int at = plain.indexOf(t.anchor, cursor);
-                if (at < 0) throw reject(RejectionReason.ANCHOR_ORDER);
-                String prefix = itemPrefix(plain.substring(cursor, at), t);
-                assignRun(prefix, pending, parts, plan);
-                pending.clear();
-                cursor = at + t.anchor.length();
-            } else if (t.styleId > 0) {
-                String open = "<x" + t.styleId + ">";
-                int at = plain.indexOf(open, cursor);
-                if (at < 0) throw reject(RejectionReason.STYLE_OPEN);
-                assignRun(itemPrefix(plain.substring(cursor, at), t), pending, parts, plan);
-                pending.clear();
-                String close = "</x" + t.styleId + ">";
-                int end = plain.indexOf(close, at + open.length());
-                if (end < 0) throw reject(RejectionReason.STYLE_CLOSE);
-                String styled = plain.substring(at + open.length(), end).trim();
-                if (styled.isEmpty()) throw reject(RejectionReason.STYLE_EMPTY);
-                parts.set(t.segIndex, styled);
-                cursor = end + close.length();
-            } else {
-                pending.add(t.segIndex);
-            }
+        for (PlanToken token : plan.tokens) {
+            token.delimiter = delimiters.size();
+            if (token.anchor == null && token.styleId == 0) continue;
+            // Match styles by output ordinal first. Only a proven sibling permutation below
+            // may change which captured occurrence belongs at that position.
+            TranslationMarkers.Span span = token.styleId == 0 ? null : styles.get(token.styleId - 1);
+            int at = span == null ? plain.indexOf(token.anchor, cursor) : span.start;
+            if (at < cursor) throw reject(RejectionReason.ANCHOR_ORDER);
+            delimiters.add(new Delimiter(plain.substring(cursor, at), span, token, token.segIndex));
+            cursor = span == null ? at + token.anchor.length() : span.end;
         }
-        assignRun(plain.substring(cursor), pending, parts, plan);
-        return parts;
+        delimiters.add(new Delimiter(plain.substring(cursor), null, null, tree.segmentCount));
+
+        Replacement result = new Replacement();
+        if (!styles.isEmpty()) orderChildren(tree.root, plan, delimiters, result);
+        for (Delimiter delimiter : delimiters) {
+            int slot = delimiter.slot;
+            boolean prefix = delimiter.style != null ? plan.listPrefixes.get(slot)
+                    : delimiter.source != null && delimiter.source.listPrefix;
+            String run = prefix ? itemPrefix(delimiter.before) : delimiter.before;
+            int start = result.parts.size();
+            List<String> aligned = alignInterval(run, plan, start, slot);
+            if (delimiter.movedPlain != null) {
+                if (aligned.size() != 1) throw reject(RejectionReason.UNASSIGNED_TEXT);
+                movedPlainSpacing(delimiter.movedPlain, run, prefix);
+            }
+            result.parts.addAll(aligned);
+            TranslationMarkers.Span span = delimiter.style;
+            if (span == null) continue;
+            if (span.id != delimiter.styleId)
+                throw reject(RejectionReason.STYLE_OPEN);
+            int expected = plan.sourceLineCounts.get(slot);
+            int actual = countOccurrences(span.content, "\n") + 1;
+            if (actual != expected) throw new Rejection(RejectionReason.LINE_COUNT, expected, actual);
+            String value = trimSlot(span.content);
+            if (value.isEmpty()) throw reject(RejectionReason.STYLE_EMPTY);
+            if (actual > 1) {
+                for (String line : span.content.split("\n", -1)) {
+                    if (BlankLines.isBlank(line)) throw reject(RejectionReason.LINE_EMPTY);
+                }
+            }
+            result.parts.add(value);
+        }
+        return result;
     }
 
-    /** 把一段结构对应的译文分配给待填片段；结构不符时拒绝整条回填。 */
-    private static void assignRun(String run, List<Integer> pending,
-                                  List<String> parts, AlignmentPlan plan) {
-        if (pending.isEmpty()) {
-            if (!run.trim().isEmpty()) throw reject(RejectionReason.UNASSIGNED_TEXT);
-            return;
+    /** The interval allocator already consumed any list marker. Recover only horizontal spacing. */
+    private static void movedPlainSpacing(PlanToken position, String run, boolean nextItem) {
+        int lead = TextExtractor.leadingWhitespace(run);
+        int tail = TextExtractor.trailingWhitespaceStart(run);
+        int lf = run.indexOf('\n');
+        // ITEM_START contributes one structural LF. It is not part of either neighbouring slot.
+        if (lf >= 0) {
+            boolean boundary = (position.listPrefix && lf < lead) || (nextItem && lf >= tail);
+            if (!boundary || lf != run.lastIndexOf('\n')) throw reject(RejectionReason.UNASSIGNED_TEXT);
         }
-        int first = pending.get(0);
-        int last = pending.get(pending.size() - 1);
-        List<String> runParts = alignInterval(run, plan, first, last + 1);
-        for (int i = 0; i < runParts.size(); i++) {
-            String p = runParts.get(i);
-            if (p != null && !p.trim().isEmpty()) {
-                parts.set(pending.get(i), p);
+        if (!position.listPrefix && !position.spaceBefore) position.leading = run.substring(0, lead);
+        if (!position.spaceAfter && lf < tail) position.trailing = run.substring(tail);
+    }
+
+    /** Only a whole, single-line sibling can move. Never split a link, paragraph or list item. */
+    private static ContentTree.Node inlineLeaf(ContentTree.Node node) {
+        while (node.kind == ContentTree.Kind.CONTAINER && node.children.size() == 1
+                && TextExtractor.isMarkedTextContainer(node.semantic)) {
+            node = node.children.get(0);
+        }
+        return node.kind == ContentTree.Kind.TEXT && node.segmentCount == 1
+                && node.chunks.size() == 1 && node.text.indexOf('\n') < 0 ? node : null;
+    }
+
+    /** Work exclusively on captured occurrences. Whitespace-only siblings stay in their slots. */
+    private static void orderChildren(ContentTree.Node parent, AlignmentPlan plan,
+                                      List<Delimiter> delimiters, Replacement result) {
+        if (parent.children.isEmpty()) return;
+        List<PlanToken> siblings = new ArrayList<>();
+        boolean space = false;
+        for (ContentTree.Node child : parent.children) {
+            if (child.kind == ContentTree.Kind.TEXT && child.text != null
+                    && BlankLines.isBlank(child.text) && child.text.indexOf('\n') < 0) {
+                space |= !child.text.isEmpty();
+                if (!siblings.isEmpty()) siblings.get(siblings.size() - 1).spaceAfter = space;
+                continue;
             }
+            ContentTree.Node leaf = parent.kind == ContentTree.Kind.LIST ? null : inlineLeaf(child);
+            if (leaf != null) {
+                PlanToken token = plan.singleSlots.get(leaf);
+                token.unit = child;
+                token.leaf = leaf;
+                token.spaceBefore = space;
+                siblings.add(token);
+            } else {
+                orderInline(siblings, delimiters, result);
+                siblings.clear();
+                orderChildren(child, plan, delimiters, result);
+            }
+            space = false;
         }
+        orderInline(siblings, delimiters, result);
     }
 
     /**
-     * 写入已完成的一一对齐结果。
+     * Within one sibling run the response determines the order of complete styled subtrees.
+     * Plain slots have no id: consume them in order, one per nonblank gap. A gap shared with
+     * another line/block keeps its captured allocation; never borrow a slot from a neighbour.
      */
-    private static void copySpan(List<String> spanParts, List<String> parts, int segStart) {
-        for (int i = 0; i < spanParts.size(); i++) {
-            String p = spanParts.get(i);
-            if (p != null && !p.trim().isEmpty()) {
-                parts.set(segStart + i, p);
+    private static void orderInline(List<PlanToken> siblings, List<Delimiter> delimiters,
+                                    Replacement result) {
+        if (siblings.size() < 2) return;
+        List<PlanToken> plain = new ArrayList<>();
+        java.util.Map<Integer, PlanToken> marked = new java.util.HashMap<>();
+        for (PlanToken token : siblings) {
+            if (token.styleId == 0) plain.add(token);
+            else marked.put(token.styleId, token);
+        }
+        if (marked.isEmpty()) return;
+        PlanToken first = siblings.get(0);
+        PlanToken last = siblings.get(siblings.size() - 1);
+        int start = first.delimiter;
+        int end = start + marked.size();
+        Delimiter previous = start == 0 ? null : delimiters.get(start - 1);
+        boolean sharedLeft = previous == null ? first.segIndex > 0
+                : first.segIndex > previous.slot + (previous.style == null ? 0 : 1);
+        boolean sharedRight = delimiters.get(end).slot > last.segIndex + 1;
+        List<PlanToken> ordered = new ArrayList<>(siblings.size());
+        int nextPlain = 0;
+        for (int i = start; i <= end; i++) {
+            // The outer gap also borders the next sibling run. Once our slots are exhausted,
+            // leave it to that run and the final interval check, which rejects unassigned text.
+            if (i == end && nextPlain == plain.size()) break;
+            Delimiter delimiter = delimiters.get(i);
+            String gap = delimiter.before;
+            if (i == start && first.listPrefix) gap = itemPrefix(gap);
+            if (i == end && delimiter.source != null && delimiter.source.listPrefix)
+                gap = itemPrefix(gap);
+            if (i > start && i < end && gap.indexOf('\n') >= 0)
+                throw new Rejection(RejectionReason.LINE_COUNT, 1, 1 + countOccurrences(gap, "\n"));
+            boolean hasPlain;
+            if (i == start && sharedLeft) hasPlain = first.styleId == 0;
+            else if (i == end && sharedRight) hasPlain = last.styleId == 0;
+            else hasPlain = !BlankLines.isBlank(gap);
+            if (hasPlain) {
+                if (nextPlain >= plain.size()) throw reject(RejectionReason.UNASSIGNED_TEXT);
+                PlanToken next = plain.get(nextPlain++);
+                if (next.segIndex != first.segIndex + ordered.size())
+                    delimiter.movedPlain = siblings.get(ordered.size());
+                ordered.add(next);
             }
+            if (i == end) break;
+            PlanToken source = marked.get(delimiter.style.id);
+            if (source == null) throw reject(RejectionReason.STYLE_OPEN);
+            source.delimiter = i;
+            delimiter.styleId = source.styleId;
+            delimiter.slot = first.segIndex + ordered.size();
+            ordered.add(source);
+        }
+        if (nextPlain != plain.size()) throw reject(RejectionReason.PARAGRAPH_MISSING);
+        placeInline(siblings, ordered, delimiters, result);
+    }
+
+    /** Bind each moved subtree to its output position and assign each horizontal gap at most once. */
+    private static void placeInline(List<PlanToken> siblings, List<PlanToken> ordered,
+                                    List<Delimiter> delimiters, Replacement result) {
+        for (int i = 0; i < ordered.size(); i++) {
+            PlanToken position = siblings.get(i);
+            PlanToken moved = ordered.get(i);
+            if (position != moved) {
+                result.order.put(position.unit, moved.unit);
+                result.movedLeaves.put(moved.leaf, position);
+                // Outer indentation belongs to the run, not the style that moved away.
+                if (moved.styleId != 0 && i == 0)
+                    position.leading = position.leaf.text.substring(0, position.leaf.leadingEnd);
+                if (moved.styleId != 0 && i + 1 == ordered.size())
+                    position.trailing = position.leaf.text.substring(position.leaf.trailingStart);
+            }
+            if (i == 0 || position.spaceBefore) continue;
+            PlanToken left = ordered.get(i - 1);
+            PlanToken leftPosition = siblings.get(i - 1);
+            if (left == leftPosition && moved == position) continue;
+            // Stationary text and independent whitespace nodes already supply their own edges.
+            if (left == leftPosition && left.leaf.trailingStart < left.leaf.text.length())
+                position.spaceBefore = true;
+            if (position == moved && moved.leaf.leadingEnd > 0) leftPosition.spaceAfter = true;
+            if (left.styleId == 0 || moved.styleId == 0 || position.spaceBefore || leftPosition.spaceAfter)
+                continue;
+            // An inter-style gap has no plain slot. Assign it once, preferring a moved direct
+            // text child over widening a nested native style or link.
+            String gap = delimiters.get(moved.delimiter).before;
+            if (left != leftPosition && (left.unit == left.leaf || moved == position))
+                leftPosition.trailing = gap;
+            else if (moved != position) position.leading = gap;
         }
     }
 
@@ -478,46 +610,8 @@ public final class ContentNodes {
         }
     }
 
-    /**
-     * 按树序令牌流切分译文并对齐片段。
-     *
-     * <p>定位标记（URL / emoji / 保留叶节点）不消费译文片段。按树序依次定位标记，
-     * 标记之间的文本交给 {@link #alignSpanToParts} 按结构类型唯一切分。</p>
-     */
-    private static List<String> alignTokens(String plain, AlignmentPlan plan) {
-        boolean hasAnchors = !plan.urls.isEmpty() || !plan.emojiAnchors.isEmpty()
-                || !plan.retainedMarkers.isEmpty();
-        if (!hasAnchors) {
-            return alignInterval(plain, plan, 0, plan.groupIds.size());
-        }
-        // 逐个令牌定位。锚点只切间隔、不产出片段；片段在其后的间隔里分配。
-        List<String> parts = new ArrayList<>(
-                java.util.Collections.nCopies(plan.groupIds.size(), ""));
-        int from = 0;
-        int segStart = 0;
-        for (PlanToken t : plan.tokens) {
-            if (t.anchor == null) {
-                continue;
-            }
-            String anchor = t.anchor;
-            int at = plain.indexOf(anchor, from);
-            if (at < 0) throw reject(RejectionReason.ANCHOR_ORDER);
-            int segEnd = t.segIndex;
-            String prefix = itemPrefix(plain.substring(from, at), t);
-            List<String> spanParts = alignInterval(prefix, plan, segStart, segEnd);
-            copySpan(spanParts, parts, segStart);
-            from = at + anchor.length();
-            segStart = segEnd;
-        }
-        List<String> tailParts = alignInterval(plain.substring(from), plan,
-                segStart, plan.groupIds.size());
-        copySpan(tailParts, parts, segStart);
-        return parts;
-    }
-
     /** Consume only the structural item prefix before its first anchor or styled slot. */
-    private static String itemPrefix(String prefix, PlanToken token) {
-        if (!token.listPrefix) return prefix;
+    private static String itemPrefix(String prefix) {
         int tail = prefix.length();
         while (tail > 0 && Character.isWhitespace(prefix.charAt(tail - 1))) tail--;
         int lineStart = prefix.lastIndexOf('\n', tail - 1) + 1;
@@ -582,7 +676,7 @@ public final class ContentNodes {
                                          List<Integer> sourceLineCounts) {
         int segments = groups.size();
         if (segments == 0) {
-            if (!span.trim().isEmpty()) throw reject(RejectionReason.UNASSIGNED_TEXT);
+            if (!BlankLines.isBlank(span)) throw reject(RejectionReason.UNASSIGNED_TEXT);
             return new ArrayList<>();
         }
         List<String> chunks = translatableChunks(span);
@@ -619,7 +713,7 @@ public final class ContentNodes {
                     throw rejection;
                 }
                 for (String line : lines) {
-                    if (line.trim().isEmpty()) throw reject(RejectionReason.LINE_EMPTY);
+                    if (BlankLines.isBlank(line.trim())) throw reject(RejectionReason.LINE_EMPTY);
                 }
                 List<String> lineValues = java.util.Arrays.asList(lines);
                 int offset = 0;
@@ -665,8 +759,15 @@ public final class ContentNodes {
             return line;
         }
         String stripped = LIST_MARKER.matcher(line).replaceFirst("");
-        if (stripped.trim().isEmpty()) throw reject(RejectionReason.LIST_ITEM_EMPTY);
+        if (BlankLines.isBlank(stripped.trim())) throw reject(RejectionReason.LIST_ITEM_EMPTY);
         return stripped;
+    }
+
+    private static String trimSlot(String text) {
+        // Keep the previous control-character trim and use the capture rules for Unicode spaces.
+        text = text.trim();
+        int start = TextExtractor.leadingWhitespace(text);
+        return start == text.length() ? "" : text.substring(start, TextExtractor.trailingWhitespaceStart(text));
     }
 
     /**
@@ -676,7 +777,7 @@ public final class ContentNodes {
     private static List<String> translatableChunks(String translated) {
         List<String> chunks = new ArrayList<>();
         for (String chunk : BlankLines.split(translated).chunks) {
-            String trimmed = chunk.trim();
+            String trimmed = trimSlot(chunk);
             if (!trimmed.isEmpty()) {
                 chunks.add(trimmed);
             }
@@ -712,9 +813,7 @@ public final class ContentNodes {
         /** 样式标记总数（>0 表示请求里含 {@code <xN>} 标记）。 */
         int styleMarkers;
 
-        boolean hasStyleMarkers() {
-            return styleMarkers > 0;
-        }
+        final IdentityHashMap<ContentTree.Node, PlanToken> singleSlots = new IdentityHashMap<>();
 
         List<Boolean> lineBreakFlagsIn(int segStart, int segEnd) {
             return lineBreakBefore.subList(segStart, segEnd);
@@ -798,6 +897,12 @@ public final class ContentNodes {
         final int styleId;
         /** True only for the first anchor or translatable slot after captured ITEM_START. */
         final boolean listPrefix;
+        int delimiter;
+        ContentTree.Node unit;
+        ContentTree.Node leaf;
+        // Output position: fixed native neighbours supply these edges; moved leaves supply the rest.
+        boolean spaceBefore, spaceAfter;
+        String leading = "", trailing = "";
 
         PlanToken(String anchor, int segIndex, boolean listPrefix) {
             this.anchor = anchor;
@@ -957,6 +1062,7 @@ public final class ContentNodes {
     private static void addSegment(PlanWalk w, ContentTree.Event event, int sourceLines, int styleId) {
         PlanToken token = new PlanToken(w.plan.groupIds.size(), styleId, w.pendingListPrefix);
         w.plan.tokens.add(token);
+        if (event.node.segmentCount == 1) w.plan.singleSlots.put(event.node, token);
         w.plan.listPrefixes.add(token.listPrefix);
         w.pendingListPrefix = false;
         w.plan.boundaries.add(new BoundaryContext(event, w, sourceLines));

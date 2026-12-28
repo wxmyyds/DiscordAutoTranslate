@@ -255,8 +255,8 @@ public final class ContentTree {
                     || node.kind == Kind.CODE_BLOCK;
             String marker = kind == EventKind.NODE && retainedLeaf
                     ? "<keep" + (++retainedSequence) + "/>" : null;
-            if (kind == EventKind.NODE && RetainedNodeMarkers.hasReservedPrefix(node.text))
-                throw new IllegalStateException("Reserved retained-node marker in source");
+            if (kind == EventKind.NODE && TranslationMarkers.hasReservedPrefix(node.text))
+                throw new IllegalStateException("Reserved translation marker in source");
             // Native parsing may split one unformatted sentence into adjacent text occurrences
             // (notably literal mention syntax in lists). Give the right occurrence an existing
             // exact span rather than guessing a response split or inventing a source newline.

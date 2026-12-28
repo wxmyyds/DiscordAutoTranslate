@@ -10,7 +10,7 @@ import static org.junit.Assert.assertTrue;
 import io.github.wxmyyds.discordautotranslate.core.ContentTree;
 import io.github.wxmyyds.discordautotranslate.core.EnglishDetector;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
-import io.github.wxmyyds.discordautotranslate.core.RetainedNodeMarkers;
+import io.github.wxmyyds.discordautotranslate.core.TranslationMarkers;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.BulletListContentNode;
 import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.EmphasisContentNode;
@@ -340,6 +340,40 @@ public class MarkdownDetectionTest {
     }
 
     @Test
+    public void comparisonsRemainProseInPrimitiveAnnotatedAndSplitStyledInput() {
+        String sentence = "Please check whether 0 < x < 10 before continuing.";
+        for (Object original : new Object[]{new ContentNodesTest.PrimitiveStructurableText(sentence),
+                new ContentNodesTest.AnnotatedStructurableText(list(text(sentence)))}) {
+            TextExtractor.Result source = TextExtractor.extract(original);
+            assertNotNull(source);
+            assertEquals(sentence, source.text);
+            assertEquals(EnglishDetector.Reason.TRANSLATABLE, evaluate(source).reason);
+        }
+        TextExtractor.Result styled = capture(list(text("Please check whether 0 < "),
+                new StrongContentNode(list(text("x"))), text(" < 10 before continuing.")));
+        assertEquals("Please check whether 0 < <x1>x</x1> < 10 before continuing.", styled.text);
+        assertEquals(sentence, TranslationMarkers.maskedForDetection(styled.text));
+        assertTrue(evaluate(styled).shouldTranslate);
+        for (String collision : new String[]{"< x1>", "</x", "<x1>literal</x1>"}) {
+            assertNull(TextExtractor.extract(new ContentNodesTest.PrimitiveStructurableText(collision)));
+            assertNull(TextExtractor.extract(new ContentNodesTest.AnnotatedStructurableText(list(text(collision)))));
+        }
+    }
+
+    @Test
+    public void inlineCodeSeparatesComparisonAndKeepEvenWithUnrelatedStyle() {
+        InlineCodeContentNode limit = new InlineCodeContentNode("limit");
+        TextExtractor.Result plain = capture(list(text("When count < "), limit, text(" keep waiting please")));
+        TextExtractor.Result styled = capture(list(text("When count < "), limit, text(" keep waiting "),
+                new StrongContentNode(list(text("please")))));
+        assertEquals("When count < <keep1/> keep waiting please", plain.text);
+        assertEquals("When count < <keep1/> keep waiting <x1>please</x1>", styled.text);
+        assertEquals(EnglishDetector.Reason.TRANSLATABLE, evaluate(plain).reason);
+        assertEquals(evaluate(plain).reason, evaluate(styled).reason);
+        assertUnread(Arrays.asList(limit));
+    }
+
+    @Test
     public void pureCodeAndKeepOnlyTreesDoNotTriggerTranslation() {
         CodeBlockContentNode code = new CodeBlockContentNode(JAVASCRIPT, "js", true);
         InlineCodeContentNode inline = new InlineCodeContentNode("Read this private English example");
@@ -408,7 +442,7 @@ public class MarkdownDetectionTest {
         for (int i = 0; i < shapes.size(); i++) {
             TextExtractor.Result plain = capture(shapes.get(i));
             assertEquals(expectedTextCounts[i], plain.textNodeCount);
-            assertEquals(PROSE, RetainedNodeMarkers.maskedForDetection(plain.text));
+            assertEquals(PROSE, TranslationMarkers.maskedForDetection(plain.text));
             assertEquals(reference.shouldTranslate, evaluate(plain).shouldTranslate);
             assertEquals(reference.reason, evaluate(plain).reason);
 
@@ -416,7 +450,7 @@ public class MarkdownDetectionTest {
             TextExtractor.Result withOpaque = capture(dense.nodes);
             assertEquals(expectedTextCounts[i], withOpaque.textNodeCount);
             assertEquals(100, withOpaque.opaqueNodeCount);
-            assertEquals(PROSE, RetainedNodeMarkers.maskedForDetection(withOpaque.text).trim());
+            assertEquals(PROSE, TranslationMarkers.maskedForDetection(withOpaque.text).trim());
             assertTrue(withOpaque.text.endsWith("<keep100/>"));
             assertEquals(reference.shouldTranslate, evaluate(withOpaque).shouldTranslate);
             assertEquals(reference.reason, evaluate(withOpaque).reason);
@@ -430,7 +464,7 @@ public class MarkdownDetectionTest {
         TextExtractor.Result source = capture(fixture.nodes);
         assertEquals(1, source.textNodeCount);
         assertEquals(100, source.opaqueNodeCount);
-        assertEquals(LONG_PROSE, RetainedNodeMarkers.maskedForDetection(source.text).trim());
+        assertEquals(LONG_PROSE, TranslationMarkers.maskedForDetection(source.text).trim());
         assertTrue(evaluate(source).shouldTranslate);
         assertEquals(EnglishDetector.Reason.TRANSLATABLE, evaluate(source).reason);
         assertUnread(fixture.retained);
@@ -561,7 +595,7 @@ public class MarkdownDetectionTest {
     }
 
     @Test
-    public void missingDuplicateOrReorderedStyleMarkersRejectTheWholeMixedReplacement() {
+    public void missingDuplicateOrCrossLineStyleMarkersRejectTheWholeMixedReplacement() {
         MixedFixture fixture = new MixedFixture();
         String[] invalidReplies = {
                 // Missing x1, with every keep marker still present and ordered.
@@ -570,12 +604,12 @@ public class MarkdownDetectionTest {
                 // Duplicate x1.
                 "<x1>请阅读发行说明。</x1><x1>重复正文。</x1>\n<x2>保持译文易读。</x2>\n"
                         + "邀请 <keep1/> 之后尝试 <keep2/>。\n<keep3/>",
-                // Reordered x1/x2.
+                // Swapping x1/x2 would cross a native line break.
                 "<x2>保持译文易读。</x2>\n<x1>请阅读发行说明。</x1>\n"
                         + "邀请 <keep1/> 之后尝试 <keep2/>。\n<keep3/>"
         };
         for (String reply : invalidReplies) {
-            assertNull("Strict replacement must not repair or move style markers",
+            assertNull("Strict replacement must not repair or move style markers across lines",
                     ContentNodes.replacePlanned(fixture.source.tree, reply));
             fixture.assertOriginalUntouched();
         }

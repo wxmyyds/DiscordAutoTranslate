@@ -2,6 +2,7 @@ package io.github.wxmyyds.discordautotranslate.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -700,6 +701,17 @@ public class ProtocolsTest {
         }
         assertEquals("你好", decoder.finish());
         assertTrue(consumed < sse.indexOf("invalid trailing input"));
+    }
+
+    @Test
+    public void streamedModelReplyPreservesComparisonsAndCanonicalMarkers() throws Exception {
+        String source = "Check 0 < x < 10 and <x1>continue</x1> with <keep1/>.";
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"检查 0 < x\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\" < 10，然后<x1>继续</x1>使用<keep1/>。\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+        String reply = decodeFixture(Config.PROTOCOL_OPENAI_COMPATIBLE, sse, true);
+        assertEquals("检查 0 < x < 10，然后<x1>继续</x1>使用<keep1/>。", reply);
+        assertNull(Segments.plainTextViolation(reply, source));
     }
 
     @Test

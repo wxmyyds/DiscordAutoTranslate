@@ -150,7 +150,7 @@ public final class TextExtractor {
                 return EMPTY;
             }
             // Primitive 整体就是一个片段，不应用 Annotated 文本节点的分块规则。
-            if (RetainedNodeMarkers.hasReservedPrefix(s)) return null;
+            if (TranslationMarkers.hasReservedPrefix(s)) return null;
             return new Result(s, s.isEmpty() ? 0 : 1, s.isEmpty() ? 0 : 1, 0, null);
         }
 
@@ -292,7 +292,11 @@ public final class TextExtractor {
         }
         String extracted = out.toString();
         // Also catches reserved syntax assembled across adjacent captured text occurrences.
-        if (!RetainedNodeMarkers.matchesExpected(extracted, retainedMarkers)) return null;
+        try {
+            TranslationMarkers.matchPlan(extracted, styleSeq, retainedMarkers);
+        } catch (TranslationMarkers.Invalid collision) {
+            return null;
+        }
         return new Result(extracted, tree.segmentCount, textNodes, opaque, tree);
     }
 }
