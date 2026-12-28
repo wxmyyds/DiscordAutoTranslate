@@ -386,6 +386,22 @@ public final class ContentNodes {
             this.slot = slot;
             this.styleId = style == null ? 0 : source.styleId;
         }
+
+        /** Only on rejection. The response style id identifies its source, not its output ordinal. */
+        String describe(String side, AlignmentPlan plan) {
+            String type = source == null ? "FINAL" : style != null ? "STYLE" : source.anchorKind.name();
+            int sourceSlot = source == null ? slot : source.segIndex;
+            if (style != null && style.id != source.styleId) {
+                // matchPlan already proved a complete permutation of captured style ids.
+                for (PlanToken token : plan.tokens) {
+                    if (token.styleId == style.id) {
+                        sourceSlot = token.segIndex;
+                        break;
+                    }
+                }
+            }
+            return " " + side + "Delimiter=" + type + " " + side + "SourceSlot=" + sourceSlot;
+        }
     }
 
     private static Replacement alignTranslation(String plain, ContentTree tree, AlignmentPlan plan) {
@@ -421,13 +437,15 @@ public final class ContentNodes {
 
         Replacement result = new Replacement();
         if (!styles.isEmpty()) orderChildren(tree.root, plan, delimiters, result);
+        Delimiter previous = null;
         for (Delimiter delimiter : delimiters) {
             int slot = delimiter.slot;
             boolean prefix = delimiter.style != null ? plan.listPrefixes.get(slot)
                     : delimiter.source != null && delimiter.source.listPrefix;
             String run = prefix ? itemPrefix(delimiter.before) : delimiter.before;
             int start = result.parts.size();
-            List<String> aligned = alignInterval(run, plan, start, slot);
+            List<String> aligned = alignInterval(run, plan, start, previous, delimiter);
+            previous = delimiter;
             if (delimiter.movedPlain != null) {
                 if (aligned.size() != 1) throw reject(RejectionReason.UNASSIGNED_TEXT);
                 movedPlainSpacing(delimiter.movedPlain, run, prefix);
@@ -622,8 +640,10 @@ public final class ContentNodes {
         return prefix.substring(0, lineStart) + (lineEnd < 0 ? "" : prefix.substring(lineEnd));
     }
 
-    /** One interval operation; decoration consumes captured structure only, never the response. */
-    private static List<String> alignInterval(String span, AlignmentPlan plan, int start, int end) {
+    /** Diagnostics consume only the captured plan and counts from the already split response. */
+    private static List<String> alignInterval(String span, AlignmentPlan plan, int start,
+                                               @Nullable Delimiter previous, Delimiter delimiter) {
+        int end = delimiter.slot;
         try {
             return alignSpanToParts(span, plan.groupIds.subList(start, end),
                     plan.listPrefixesIn(start, end), plan.lineBreakFlagsIn(start, end),
@@ -650,6 +670,28 @@ public final class ContentNodes {
                             + " firstSlot=" + first + " lastSlot=" + last
                             + plan.boundaries.get(first).describe("first")
                             + plan.boundaries.get(last).describe("last");
+                }
+            } else if (rejection.reason == RejectionReason.PARAGRAPH_MISSING) {
+                // Normalized response gap before consuming a structural list prefix. Never log its value.
+                String gap = delimiter.before;
+                int chars = 0, nonWhitespace = 0, lf = 0;
+                for (int offset = 0; offset < gap.length();) {
+                    int cp = gap.codePointAt(offset);
+                    offset += Character.charCount(cp);
+                    chars++;
+                    if (!Character.isWhitespace(cp)) nonWhitespace++;
+                    if (cp == '\n') lf++;
+                }
+                rejection.structure = " intervalSlots=" + (end - start)
+                        + " intervalStart=" + start + " intervalEnd=" + end
+                        + " intervalChars=" + chars + " intervalNonWhitespace=" + nonWhitespace
+                        + " intervalLf=" + lf
+                        + (previous == null ? " leftDelimiter=START leftSourceSlot=0"
+                                : previous.describe("left", plan))
+                        + delimiter.describe("right", plan);
+                if (start >= 0 && start < end && end <= plan.boundaries.size()) {
+                    rejection.structure += plan.boundaries.get(start).describe("first")
+                            + plan.boundaries.get(end - 1).describe("last");
                 }
             }
             throw rejection;
@@ -893,6 +935,7 @@ public final class ContentNodes {
     /** One tree-order token representation for URL, emoji, retained-leaf anchors and text slots. */
     static final class PlanToken {
         final String anchor; // Non-null anchors consume no text slot.
+        final ContentTree.Kind anchorKind; // Captured classification, never inferred from anchor values.
         final int segIndex; // Anchor boundary or text-slot index, captured in tree order.
         final int styleId;
         /** True only for the first anchor or translatable slot after captured ITEM_START. */
@@ -904,8 +947,9 @@ public final class ContentNodes {
         boolean spaceBefore, spaceAfter;
         String leading = "", trailing = "";
 
-        PlanToken(String anchor, int segIndex, boolean listPrefix) {
+        PlanToken(String anchor, ContentTree.Kind anchorKind, int segIndex, boolean listPrefix) {
             this.anchor = anchor;
+            this.anchorKind = anchorKind;
             this.segIndex = segIndex;
             this.styleId = 0;
             this.listPrefix = listPrefix;
@@ -913,6 +957,7 @@ public final class ContentNodes {
 
         PlanToken(int segIndex, int styleId, boolean listPrefix) {
             this.anchor = null;
+            this.anchorKind = null;
             this.segIndex = segIndex;
             this.styleId = styleId;
             this.listPrefix = listPrefix;
@@ -995,7 +1040,7 @@ public final class ContentNodes {
             switch (node.kind) {
                 case INLINE_CODE: case OPAQUE: case CODE_BLOCK:
                     w.plan.retainedMarkers.add(event.retainedMarker);
-                    addAnchor(w, event.retainedMarker);
+                    addAnchor(w, event.retainedMarker, node.kind);
                     break;
                 case URL: addUrlToken(w, node.text); break;
                 case EMOJI: addEmojiToken(w, node.text); break;
@@ -1040,16 +1085,16 @@ public final class ContentNodes {
      */
     private static void addEmojiToken(PlanWalk w, String emoji) {
         w.plan.emojiAnchors.add(emoji);
-        addAnchor(w, emoji);
+        addAnchor(w, emoji, ContentTree.Kind.EMOJI);
     }
 
     private static void addUrlToken(PlanWalk w, String url) {
         w.plan.urls.add(url);
-        addAnchor(w, url);
+        addAnchor(w, url, ContentTree.Kind.URL);
     }
 
-    private static void addAnchor(PlanWalk walk, String anchor) {
-        walk.plan.tokens.add(new PlanToken(anchor, walk.plan.groupIds.size(), walk.pendingListPrefix));
+    private static void addAnchor(PlanWalk walk, String anchor, ContentTree.Kind kind) {
+        walk.plan.tokens.add(new PlanToken(anchor, kind, walk.plan.groupIds.size(), walk.pendingListPrefix));
         walk.pendingListPrefix = false;
     }
 

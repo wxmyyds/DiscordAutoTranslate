@@ -219,6 +219,68 @@ public class BoundaryDiagnosticsTest {
         assertFalse(rejection.structure.contains("私密合并译文"));
     }
 
+    @Test public void missingParagraphBetweenUrlsCountsOnlyTheNormalizedResponseGap() {
+        String first = "https://first.invalid/token-secret", second = "https://second.invalid/private";
+        ContentTree tree = tree(text("private-first"), new LinkContentNode(Arrays.asList(text(first)), new Object()),
+                text("private-middle"), new LinkContentNode(Arrays.asList(text(second)), new Object()),
+                text("private-last"));
+        ContentNodes.Rejection missing = rejected(tree, "私密译文 " + first + " \t\r\n " + second + " 尾部",
+                ContentNodes.RejectionReason.PARAGRAPH_MISSING);
+        assertEquals(1, missing.expected);
+        assertEquals(0, missing.actual);
+        String structure = missing.structure;
+        assertTrue(structure.contains("intervalSlots=1 intervalStart=1 intervalEnd=2"));
+        assertTrue(structure.contains("intervalChars=4 intervalNonWhitespace=0 intervalLf=1"));
+        assertTrue(structure.contains("leftDelimiter=URL leftSourceSlot=1 rightDelimiter=URL rightSourceSlot=2"));
+        assertTrue(structure.contains("firstGapUrls=1"));
+        assertFalse(structure.contains("private"));
+        assertFalse(structure.contains("https://"));
+        assertFalse(structure.contains("token-secret"));
+        assertFalse(structure.contains("私密译文"));
+    }
+
+    @Test public void emptyGapBeforeReorderedStyleReportsItsOriginalSlotNotItsOutputPosition() {
+        String url = "https://private.invalid/secret";
+        ContentTree tree = tree(text("before"), new LinkContentNode(Arrays.asList(text(url)), new Object()),
+                text("private-middle\n"), new StrongContentNode(Arrays.asList(text("first"))),
+                new StrongContentNode(Arrays.asList(text("second"))));
+        String structure = rejected(tree, "之前与中间 " + url + "<x2>私密译文</x2><x1>第一</x1>",
+                ContentNodes.RejectionReason.PARAGRAPH_MISSING).structure;
+        assertTrue(structure.contains("intervalSlots=1 intervalStart=1 intervalEnd=2"));
+        assertTrue(structure.contains("intervalChars=0 intervalNonWhitespace=0 intervalLf=0"));
+        assertTrue(structure.contains("leftDelimiter=URL leftSourceSlot=1 rightDelimiter=STYLE rightSourceSlot=3"));
+        assertFalse(structure.contains("private"));
+        assertFalse(structure.contains("私密译文"));
+    }
+
+    @Test public void missingTailAfterReorderedStyleUsesFinalBoundaryAndActualLeftSourceSlot() {
+        ContentTree tree = tree(new StrongContentNode(Arrays.asList(text("first"))),
+                new StrongContentNode(Arrays.asList(text("second"))), text("\nprivate-tail"));
+        String structure = rejected(tree, "<x2>第二</x2><x1>第一</x1>",
+                ContentNodes.RejectionReason.PARAGRAPH_MISSING).structure;
+        assertTrue(structure.contains("intervalSlots=1 intervalStart=2 intervalEnd=3"));
+        assertTrue(structure.contains("leftDelimiter=STYLE leftSourceSlot=0 rightDelimiter=FINAL rightSourceSlot=3"));
+    }
+
+    @Test public void missingSecondParagraphCountsCodePointsWithoutLoggingTheSurvivingText() {
+        String structure = rejected(tree(text("private-first\n\nprivate-second")), "甲 \n\uD840\uDC00",
+                ContentNodes.RejectionReason.PARAGRAPH_MISSING).structure;
+        assertTrue(structure.contains("intervalChars=4 intervalNonWhitespace=2 intervalLf=1"));
+        assertTrue(structure.contains("leftDelimiter=START leftSourceSlot=0 rightDelimiter=FINAL rightSourceSlot=2"));
+        assertFalse(structure.contains("private-"));
+        assertFalse(structure.contains("甲"));
+    }
+
+    @Test public void missingGapNamesCodeAndEmojiWithoutTheirValues() {
+        ContentTree tree = tree(new InlineCodeContentNode("private-code"), text("private-middle"),
+                new EmojiAnchorTest.CustomEmojiContentNode(42L, ":private_name:"));
+        String structure = rejected(tree, "<keep1/>:private_name:",
+                ContentNodes.RejectionReason.PARAGRAPH_MISSING).structure;
+        assertTrue(structure.contains("leftDelimiter=INLINE_CODE leftSourceSlot=0 rightDelimiter=EMOJI rightSourceSlot=1"));
+        assertFalse(structure.contains("private"));
+        assertFalse(structure.contains("<keep"));
+    }
+
     @Test public void listLineCountDiagnosticKeepsCapturedListPathDepthAndItemBoundary() {
         BulletListContentNode list = new BulletListContentNode(null, false,
                 Arrays.asList(Arrays.asList(text("private-first"), text("\n"), text("private-second"))));

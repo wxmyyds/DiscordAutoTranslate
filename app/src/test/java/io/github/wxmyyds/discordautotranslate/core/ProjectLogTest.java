@@ -68,6 +68,22 @@ public class ProjectLogTest {
     }
 
     @Test
+    public void webDecoderReportsOnlyBlankPairsWithSourceTextAndNeverChangesTheirOutput() throws Exception {
+        String body = "[[[\"译文\",\"private-source\"],[null,\"private-null\"],[\"\",\"private-empty\"],"
+                + "[\" \\n\",\"https://private.invalid/secret\"],[null,null,\"metadata\"],[\"\",\" \"]]]";
+        GoogleWebMarkers markers = new GoogleWebMarkers("private-source");
+        assertEquals("译文 \n", GoogleTranslate.extractWebText(body, markers));
+        assertTrue(entries.isEmpty());
+        ProjectLog.configure(snapshot(true));
+        assertEquals("译文 \n", GoogleTranslate.extractWebText(body, markers));
+        assertEquals(1, entries.size());
+        assertEntry(0, Log.INFO, "google.web.blankTranslationPairs nullPieces=1 emptyPieces=1 whitespacePieces=1");
+        assertEquals("译文", GoogleTranslate.extractWebText(
+                "[[[\"译文\",\"source\"],[null,null,\"metadata\"]]]", markers));
+        assertEquals(1, entries.size());
+    }
+
+    @Test
     public void onceKeysAreSharedAcrossSeverityAndIndependentOfMessage() {
         ProjectLog.configure(snapshot(true));
         ProjectLog.infoOnce("first", "same-message");

@@ -28,6 +28,8 @@
 
 只在所有槽成功对齐、整树重建且保留结构校验通过后提交。请求校验失败不缓存；原生重建拒绝时撤销对应缓存并标记失败，宿主保留原树。公开 data class 使用既定 `componentN/copy` 策略；配置了 `nodeConstructors` 的类型只调用指定签名和参数，不换构造器、不按字段声明顺序猜测、不降为纯文本。
 
+区间对齐拒绝 `PARAGRAPH_MISSING` 时，`intervalStart/End` 是分配的零基槽区间 `[start,end)`；`first/last` 描述其中的源结构，不是左右锚点。`intervalChars/intervalNonWhitespace/intervalLf` 统计解码、整条首尾裁剪和换行归一化后、消费列表前缀前的响应间隔（Unicode 码点、非空白码点、LF）。`left/rightDelimiter` 与 `left/rightSourceSlot` 标明两端类型和源槽：锚点不占槽，样式按响应编号追溯原槽，`START` 为 0，`FINAL` 为总槽数。空串与纯空白可区分，但锚点相邻不证明 URL 移位。
+
 ## 回复预览
 
 外层消息绑定捕获引用作用域；`ReplyBinding` 只读取 Loaded 模型、被引用 Message、编辑版本和预览 View 路径。转换参数须匹配引用对象及消息 ID，再以该 ID、编辑版本、规范 Source/hash 和当前 `showingOriginal` 消费已有译文。没有有效规范译文时显示宿主原文，systemContent 不当作消息正文；引用不会独立请求、建状态或注入切换图标。

@@ -128,6 +128,7 @@ public final class GoogleTranslate {
             throw parseError("Google 网页翻译响应缺少译文数组");
         }
         JSONArray sentences = (JSONArray) first;
+        int nullPieces = 0, emptyPieces = 0, whitespacePieces = 0;
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < sentences.length(); i++) {
             Object item = sentences.opt(i);
@@ -136,15 +137,25 @@ public final class GoogleTranslate {
             }
             JSONArray pair = (JSONArray) item;
             Object piece = pair.opt(0);
-            if (piece == null || piece == JSONObject.NULL) {
-                continue;
-            }
-            if (!(piece instanceof String)) {
+            if (piece == JSONObject.NULL) piece = null;
+            if (piece != null && !(piece instanceof String)) {
                 throw parseError("Google 网页翻译片段文本不是字符串");
             }
-            out.append((String) piece);
+            String value = (String) piece;
+            // Count only pairs with source text, not pronunciation metadata such as [null,null,...].
+            if (BlankLines.isBlank(value) && pair.opt(1) instanceof String source && !BlankLines.isBlank(source)) {
+                if (value == null) nullPieces++;
+                else if (value.isEmpty()) emptyPieces++;
+                else whitespacePieces++;
+            }
+            if (value != null) out.append(value);
         }
-        return markers.decode(out.toString());
+        String translated = markers.decode(out.toString());
+        if (nullPieces + emptyPieces + whitespacePieces > 0) {
+            ProjectLog.info("google.web.blankTranslationPairs nullPieces=" + nullPieces
+                    + " emptyPieces=" + emptyPieces + " whitespacePieces=" + whitespacePieces);
+        }
+        return translated;
     }
 
     /** 解析 Google Cloud Translation v2 响应：{@code {"data":{"translations":[{"translatedText":"..."}]}}}。 */
