@@ -2,6 +2,7 @@ package io.github.wxmyyds.discordautotranslate.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -68,19 +69,27 @@ public class ProjectLogTest {
     }
 
     @Test
-    public void webDecoderReportsOnlyBlankPairsWithSourceTextAndNeverChangesTheirOutput() throws Exception {
-        String body = "[[[\"译文\",\"private-source\"],[null,\"private-null\"],[\"\",\"private-empty\"],"
-                + "[\" \\n\",\"https://private.invalid/secret\"],[null,null,\"metadata\"],[\"\",\" \"]]]";
-        GoogleWebMarkers markers = new GoogleWebMarkers("private-source");
-        assertEquals("译文 \n", GoogleTranslate.extractWebText(body, markers));
+    public void webRejectionsLogOnlyTheStageAndFixedMarkerFault() throws Exception {
+        GoogleWebMarkers markers = new GoogleWebMarkers("<x1>private-source</x1>");
+        String bare = "[[\"<span>private-result</span>\",\"en\"]]";
+        assertThrows(TranslationMarkers.Invalid.class, () -> GoogleTranslate.extractWebText(bare, markers));
         assertTrue(entries.isEmpty());
+
         ProjectLog.configure(snapshot(true));
-        assertEquals("译文 \n", GoogleTranslate.extractWebText(body, markers));
-        assertEquals(1, entries.size());
-        assertEntry(0, Log.INFO, "google.web.blankTranslationPairs nullPieces=1 emptyPieces=1 whitespacePieces=1");
-        assertEquals("译文", GoogleTranslate.extractWebText(
-                "[[[\"译文\",\"source\"],[null,null,\"metadata\"]]]", markers));
-        assertEquals(1, entries.size());
+        assertEquals("<x1>译文</x1>", GoogleTranslate.extractWebText("[[\"<span1>译文</span1>\",\"en\"]]", markers));
+        assertTrue(entries.isEmpty());
+        for (String body : new String[]{"{", "[[\"private-result\"]]", "[[{},\"en\"]]", "[[null,\"en\"]]",
+                bare, "[[\"<span1>private-result\",\"en\"]]", "[[\"<keep1/>private-result\",\"en\"]]"}) {
+            assertThrows(TranslationException.class, () -> GoogleTranslate.extractWebText(body, markers));
+        }
+        assertEquals(7, entries.size());
+        assertEntry(0, Log.INFO, "google.web.rejected stage=json");
+        assertEntry(1, Log.INFO, "google.web.rejected stage=pair");
+        assertEntry(2, Log.INFO, "google.web.rejected stage=textType");
+        assertEntry(3, Log.INFO, "google.web.rejected stage=blank");
+        assertEntry(4, Log.INFO, "google.web.rejected stage=markup fault=STYLE_OPEN");
+        assertEntry(5, Log.INFO, "google.web.rejected stage=markup fault=STYLE_CLOSE");
+        assertEntry(6, Log.INFO, "google.web.rejected stage=markup fault=PROTECTED_MARKER");
     }
 
     @Test

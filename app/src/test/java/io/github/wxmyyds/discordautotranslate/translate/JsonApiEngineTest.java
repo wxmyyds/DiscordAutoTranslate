@@ -801,15 +801,13 @@ public class JsonApiEngineTest {
     }
 
     @Test
-    public void googleWebTranslatesWithoutApiKeyAndPostsFormToBuiltInEndpoint() throws Exception {
+    public void googleWebTranslatesWithoutApiKeyWithGetToBuiltInEndpoint() throws Exception {
         AtomicReference<URL> requestedUrl = new AtomicReference<>();
-        AtomicReference<String> contentType = new AtomicReference<>();
         AtomicReference<String> userAgent = new AtomicReference<>();
         AtomicReference<String> acceptLanguage = new AtomicReference<>();
-        FakeConnection connection = new FakeConnection("[[[\"你好世界\",\"Hello world\"]],null,\"en\"]") {
+        FakeConnection connection = new FakeConnection("[[\"你好世界\",\"en\"]]") {
             @Override public void setRequestProperty(String key, String value) {
                 super.setRequestProperty(key, value);
-                if ("Content-Type".equalsIgnoreCase(key)) contentType.set(value);
                 if ("User-Agent".equalsIgnoreCase(key)) userAgent.set(value);
                 if ("Accept-Language".equalsIgnoreCase(key)) acceptLanguage.set(value);
             }
@@ -824,28 +822,32 @@ public class JsonApiEngineTest {
 
         String result = engine.translate("Hello world");
         assertEquals("你好世界", result);
-        assertEquals(Config.GOOGLE_WEB_ENDPOINT, requestedUrl.get().toString());
-        assertEquals("application/x-www-form-urlencoded; charset=utf-8", contentType.get());
+        assertEquals(Config.GOOGLE_WEB_ENDPOINT + "?"
+                + new GoogleTranslate.WebRequest("Hello world", cfg.targetLang).query,
+                requestedUrl.get().toString());
+        assertEquals("GET", connection.getRequestMethod());
         assertEquals(GoogleTranslate.WEB_USER_AGENT, userAgent.get());
         assertEquals(GoogleTranslate.WEB_ACCEPT_LANGUAGE, acceptLanguage.get());
-        String sent = new String(connection.output.toByteArray(), StandardCharsets.UTF_8);
-        assertEquals("client=dict-chrome-ex&sl=auto&tl=zh-CN&dt=t&dt=rm&q=Hello+world", sent);
+        assertEquals(0, connection.output.size());
     }
 
     @Test
     public void googleWebSendsOneWholeMessageAndValidatesAgainstTheSourceAfterDecoding() throws Exception {
         Config.Snapshot cfg = Config.read(new MemoryPrefs().put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB));
         String source = "<x1>cat</x1> and <x2>dog</x2><keep1/>";
-        String first = "<span id=\"1\">猫</span>";
-        String second = "<span id=\"2\">狗</span>";
+        String first = "<span1>猫</span1>";
+        String second = "<span2>狗</span2>";
         String keep = "<span k=\"1\"></span>";
         String valid = second + "和" + first + keep;
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
         for (String wire : new String[]{valid, first + keep, first + second,
-                first + second + keep + keep, first + keep + second, first + second + keep + "<span id=\"3\">多</span>"}) {
-            FakeConnection connection = new FakeConnection("[[[" + JSONObject.quote(wire) + "]]]");
+                first + second + keep + keep, first + keep + second, first + second + keep + "<span3>多</span3>",
+                first + "<span>狗</span>" + keep, first + "<span2>狗</span1>" + keep}) {
+            FakeConnection connection = new FakeConnection("[[" + JSONObject.quote(wire) + ",\"en\"]]");
             AtomicInteger opens = new AtomicInteger();
             JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
                 opens.incrementAndGet();
+                requestedUrl.set(url);
                 return connection;
             }));
             if (wire.equals(valid)) {
@@ -854,8 +856,9 @@ public class JsonApiEngineTest {
                 assertThrows(TranslationException.class, () -> engine.translate(source));
             }
             assertEquals(1, opens.get());
-            assertEquals(new GoogleTranslate.WebRequest(source, cfg.targetLang).form,
-                    connection.output.toString("UTF-8"));
+            assertEquals(Config.GOOGLE_WEB_ENDPOINT + "?"
+                    + new GoogleTranslate.WebRequest(source, cfg.targetLang).query,
+                    requestedUrl.get().toString());
             assertTrue(active(engine).isEmpty());
         }
     }
@@ -866,15 +869,20 @@ public class JsonApiEngineTest {
         String second = "https://example.org/second";
         String source = "Read " + first + " then " + second + " now";
         String wire = "译文 <span k=\"1000000\"></span> 之后 <span k=\"1000001\"></span> 现在";
-        FakeConnection connection = new FakeConnection("[[[" + JSONObject.quote(wire) + "]]]");
+        AtomicReference<URL> requestedUrl = new AtomicReference<>();
+        FakeConnection connection = new FakeConnection("[[" + JSONObject.quote(wire) + ",\"en\"]]");
         Config.Snapshot cfg = Config.read(new MemoryPrefs()
                 .put(Config.KEY_PROTOCOL, Config.PROTOCOL_GOOGLE_WEB)
                 .put(Config.KEY_TARGET_LANG, "简体中文"));
-        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> connection));
+        JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> {
+            requestedUrl.set(url);
+            return connection;
+        }));
 
         assertEquals("译文 " + first + " 之后 " + second + " 现在", engine.translate(source));
-        assertEquals(new GoogleTranslate.WebRequest(source, cfg.targetLang).form,
-                connection.output.toString("UTF-8"));
+        assertEquals(Config.GOOGLE_WEB_ENDPOINT + "?"
+                + new GoogleTranslate.WebRequest(source, cfg.targetLang).query,
+                requestedUrl.get().toString());
         assertTrue(active(engine).isEmpty());
     }
 
@@ -887,12 +895,12 @@ public class JsonApiEngineTest {
         for (String wire : new String[]{"阅读", "阅读 " + first, "阅读 " + second, "阅读 " + first + first,
                 "阅读 " + second + first, "阅读 " + first + second + second,
                 "阅读 " + first + "<span k=\"1000002\"></span>", "阅读 " + first + " https://a.io"}) {
-            FakeConnection connection = new FakeConnection("[[[" + JSONObject.quote(wire) + "]]]");
+            FakeConnection connection = new FakeConnection("[[" + JSONObject.quote(wire) + ",\"en\"]]");
             JsonApiEngine engine = new JsonApiEngine(cfg, http(url -> connection));
             assertThrows(TranslationException.class, () -> engine.translate(source));
             assertTrue(active(engine).isEmpty());
         }
-        FakeConnection valid = new FakeConnection("[[[" + JSONObject.quote("阅读 " + first + " 和 " + second) + "]]]");
+        FakeConnection valid = new FakeConnection("[[" + JSONObject.quote("阅读 " + first + " 和 " + second) + ",\"en\"]]");
         assertEquals("阅读 https://a.io 和 https://a.io",
                 new JsonApiEngine(cfg, http(url -> valid)).translate(source));
     }

@@ -34,7 +34,7 @@ public class LinkedTextMarkerTest {
     private static String label(Object node) { return content(((LinkContentNode) node).getContent().get(0)); }
     private static String decodeWeb(String source, String wire) throws Exception {
         Http.ResponseDecoder decoder = new GoogleTranslate.WebRequest(source, "zh-CN").decoder;
-        String body = "[[[" + org.json.JSONObject.quote(wire) + "]]]";
+        String body = "[[" + org.json.JSONObject.quote(wire) + ",\"en\"]]";
         for (int i = 0; i < body.length(); i++) decoder.accept(body.charAt(i));
         return decoder.finish();
     }
@@ -71,6 +71,33 @@ public class LinkedTextMarkerTest {
         assertEquals("参阅", content(out.get(2)));
         assertEquals("指南", label(out.get(3)));
         assertEquals("现在", content(out.get(4)));
+    }
+
+    @Test public void webKeepsSeventhStyleBoundToItsLinkBetweenCodeAndTimestamp() throws Exception {
+        Object context = new Object(), timestamp = new Object();
+        InlineCodeContentNode code = new InlineCodeContentNode("private");
+        LinkContentNode original = link(context, text("label"));
+        List<Object> nodes = list(text("Compare "));
+        for (String word : new String[]{"one", "two", "three", "four", "five", "six"}) {
+            nodes.add(new StrongContentNode(list(text(word))));
+            nodes.add(text(", "));
+        }
+        nodes.addAll(list(code, text(", a "), original, text(", and a timestamp "), timestamp, text(" here.")));
+        ContentTree tree = tree(nodes.toArray());
+        String source = extract(tree);
+        assertTrue(source.contains("<keep1/>, a <x7>label</x7>, and a timestamp <keep2/>"));
+        String wire = "比较 <span1> 一 </span1>、<span2> 二 </span2>、<span3> 三 </span3>、"
+                + "<span4> 四 </span4>、<span5> 五 </span5>、<span6> 六 </span6>、"
+                + "<span k=\"1\"></span>、<span7> 标签 </span7> 和时间戳 <span k=\"2\"></span>。";
+        String translated = decodeWeb(source, wire);
+        assertNull(Segments.plainTextViolation(translated, source));
+        List<Object> out = ContentNodes.replaceChecked(tree, translated);
+        LinkContentNode rebuilt = (LinkContentNode) out.get(nodes.indexOf(original));
+        assertEquals("标签", label(rebuilt));
+        assertSame(context, rebuilt.component2());
+        assertSame(code, out.get(nodes.indexOf(code)));
+        assertSame(timestamp, out.get(nodes.indexOf(timestamp)));
+        assertEquals("label", label(original));
     }
 
     @Test public void sharedLinkInstancesAreMarkedByOccurrenceNotIdentity() {
@@ -144,7 +171,7 @@ public class LinkedTextMarkerTest {
         String source = extract(tree);
         assertEquals("<x1>" + sourceText + "</x1>\n " + url + " ", source);
 
-        String wire = "<span id=\"1\"> " + translatedText + " </span>\n <span k=\"1000000\"></span>";
+        String wire = "<span1> " + translatedText + " </span1>\n <span k=\"1000000\"></span>";
         String translated = decodeWeb(source, wire);
         assertEquals("<x1>" + translatedText + "</x1>\n " + url, translated);
         assertNull(Segments.plainTextViolation(translated, source));
@@ -237,8 +264,7 @@ public class LinkedTextMarkerTest {
         ContentTree tree = tree(text("Read"), link(context, text("one")), text("and"),
                 new StrongContentNode(list(text("two"))), text("then"),
                 new EmphasisContentNode(list(text("three"))));
-        String wire = "<span id=\"2\"> 乙 </span>和<span id=\"3\">丙</span>"
-                + "之后参阅<span id=\"1\">甲</span>。";
+        String wire = "<span2> 乙 </span2>和<span3>丙</span3>之后参阅<span1>甲</span1>。";
         String translated = decodeWeb(extract(tree), wire);
         assertNull(Segments.plainTextViolation(translated, extract(tree)));
         List<Object> out = ContentNodes.replaceChecked(tree, translated);

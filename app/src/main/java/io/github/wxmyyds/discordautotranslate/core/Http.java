@@ -171,10 +171,9 @@ public final class Http {
         return send("POST", url, "application/json; charset=utf-8", jsonBody, headers, request, decoder);
     }
 
-    public Response postForm(String url, String formBody, Headers headers, Request request,
-                             ResponseDecoder decoder) throws TranslationException {
-        return send("POST", url, "application/x-www-form-urlencoded; charset=utf-8", formBody,
-                headers, request, decoder);
+    public Response get(String url, Headers headers, Request request,
+                        ResponseDecoder decoder) throws TranslationException {
+        return send("GET", url, null, null, headers, request, decoder);
     }
 
     private Response send(String method, String url, @Nullable String contentType,
@@ -260,7 +259,7 @@ public final class Http {
         if (input == null) {
             return decoder.finish();
         }
-        // HttpURLConnection.disconnect() owns response cleanup in postJson's finally.
+        // HttpURLConnection.disconnect() owns response cleanup in send's finally.
         // Closing its input stream first can drain unread bytes and block on keep-alives.
         Utf8Reader reader = new Utf8Reader(input, request);
         while (!decoder.isComplete()) {

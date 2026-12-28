@@ -115,7 +115,8 @@ public final class JsonApiEngine implements Scheduler.Engine {
             headers.add("Accept", GoogleTranslate.WEB_ACCEPT);
             headers.add("Accept-Language", GoogleTranslate.WEB_ACCEPT_LANGUAGE);
             request.checkCancelled();
-            resp = http.postForm(Config.GOOGLE_WEB_ENDPOINT, web.form, headers, request, web.decoder);
+            resp = http.get(Config.GOOGLE_WEB_ENDPOINT + "?" + web.query, headers, request,
+                    web.decoder);
         } else if (Config.PROTOCOL_GOOGLE_API.equals(cfg.protocol)) {
             String body = GoogleTranslate.apiJsonBody(text, cfg.targetLang);
             String url = GoogleTranslate.apiEndpoint(cfg.googleApiKey);

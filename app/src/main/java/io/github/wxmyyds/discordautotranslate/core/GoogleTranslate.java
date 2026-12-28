@@ -68,9 +68,9 @@ public final class GoogleTranslate {
         }
     }
 
-    /** 一次网页请求只捕获一次 URL 位置，表单和对应的响应解码器共享这份映射。 */
+    /** 一次网页请求只捕获一次 URL 位置，查询串和对应的响应解码器共享这份映射。 */
     public static final class WebRequest {
-        public final String form;
+        public final String query;
         public final Http.ResponseDecoder decoder;
 
         public WebRequest(String text, String targetLang) throws TranslationException {
@@ -79,8 +79,8 @@ public final class GoogleTranslate {
             }
             String tl = targetLanguageCode(targetLang);
             GoogleWebMarkers markers = new GoogleWebMarkers(text);
-            form = "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
-                    + "&dt=t&dt=rm&q=" + encode(markers.wire);
+            query = "client=" + WEB_CLIENT + "&sl=auto&tl=" + encode(tl)
+                    + "&q=" + encode(markers.wire);
             decoder = new BufferDecoder(body -> extractWebText(body, markers));
         }
     }
@@ -115,47 +115,40 @@ public final class GoogleTranslate {
         return new BufferDecoder(GoogleTranslate::extractApiText);
     }
 
-    /** 解析 {@code translate_a/single} 返回的嵌套数组：{@code [[["译文","原文",...], ...], ...]}。 */
+    /** 每次只提交一个自动检测源语言的查询，响应必须是唯一的 [译文, 来源语言] 对。 */
     static String extractWebText(String json, GoogleWebMarkers markers)
             throws TranslationException {
-        Object parsed = JsonPath.parse(json);
-        if (!(parsed instanceof JSONArray)) {
-            throw parseError("Google 网页翻译响应不是 JSON 数组");
+        Object parsed;
+        try {
+            parsed = JsonPath.parse(json);
+        } catch (TranslationException invalid) {
+            ProjectLog.info("google.web.rejected stage=json");
+            throw invalid;
         }
-        JSONArray root = (JSONArray) parsed;
-        Object first = root.opt(0);
-        if (!(first instanceof JSONArray)) {
-            throw parseError("Google 网页翻译响应缺少译文数组");
+        if (!(parsed instanceof JSONArray root) || root.length() != 1
+                || !(root.opt(0) instanceof JSONArray pair) || pair.length() != 2
+                || !(pair.opt(1) instanceof String language) || BlankLines.isBlank(language)) {
+            ProjectLog.info("google.web.rejected stage=pair");
+            throw parseError("Google 网页翻译响应应只包含一组译文和来源语言");
         }
-        JSONArray sentences = (JSONArray) first;
-        int nullPieces = 0, emptyPieces = 0, whitespacePieces = 0;
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < sentences.length(); i++) {
-            Object item = sentences.opt(i);
-            if (!(item instanceof JSONArray)) {
-                throw parseError("Google 网页翻译片段结构无效");
-            }
-            JSONArray pair = (JSONArray) item;
-            Object piece = pair.opt(0);
-            if (piece == JSONObject.NULL) piece = null;
-            if (piece != null && !(piece instanceof String)) {
-                throw parseError("Google 网页翻译片段文本不是字符串");
-            }
-            String value = (String) piece;
-            // Count only pairs with source text, not pronunciation metadata such as [null,null,...].
-            if (BlankLines.isBlank(value) && pair.opt(1) instanceof String source && !BlankLines.isBlank(source)) {
-                if (value == null) nullPieces++;
-                else if (value.isEmpty()) emptyPieces++;
-                else whitespacePieces++;
-            }
-            if (value != null) out.append(value);
+        Object value = pair.opt(0);
+        if (value != JSONObject.NULL && !(value instanceof String)) {
+            ProjectLog.info("google.web.rejected stage=textType");
+            throw parseError("Google 网页翻译返回的译文不是字符串");
         }
-        String translated = markers.decode(out.toString());
-        if (nullPieces + emptyPieces + whitespacePieces > 0) {
-            ProjectLog.info("google.web.blankTranslationPairs nullPieces=" + nullPieces
-                    + " emptyPieces=" + emptyPieces + " whitespacePieces=" + whitespacePieces);
+        String translated = value == JSONObject.NULL ? null : (String) value;
+        if (BlankLines.isBlank(translated)) {
+            ProjectLog.info("google.web.rejected stage=blank");
+            throw parseError("Google 网页翻译返回空译文");
         }
-        return translated;
+        try {
+            return markers.decode(translated);
+        } catch (TranslationException invalid) {
+            String fault = invalid instanceof TranslationMarkers.Invalid marker
+                    ? marker.fault.name() : "PROTECTED_MARKER";
+            ProjectLog.info("google.web.rejected stage=markup fault=" + fault);
+            throw invalid;
+        }
     }
 
     /** 解析 Google Cloud Translation v2 响应：{@code {"data":{"translations":[{"translatedText":"..."}]}}}。 */
