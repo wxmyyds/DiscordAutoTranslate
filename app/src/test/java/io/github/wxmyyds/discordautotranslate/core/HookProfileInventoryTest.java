@@ -26,10 +26,9 @@ public class HookProfileInventoryTest {
     }
 
     @Test
-    public void bothShippedBodyRenderersDeclarePrivateShadowGetter() throws Exception {
-        for (int version : new int[]{340013, 352017}) {
-            DiscordVersion impl = DiscordVersions.find(version);
-            assertNotNull("Missing version implementation " + version, impl);
+    public void shippedBodyRenderersDeclarePrivateShadowGetter() throws Exception {
+        for (DiscordVersion impl : DiscordVersions.all()) {
+            int version = impl.versionCode();
             HookConfiguration config = impl.configuration();
             JSONObject render = config.hook("message.render");
             assertNotNull("Body render metadata missing for " + version, render);
@@ -42,8 +41,8 @@ public class HookProfileInventoryTest {
 
     @Test
     public void everyRegisteredVersionDeclaresUniqueVersionAndAllInstalledHooks() throws Exception {
-        Set<String> supported = Set.of("message.bind", "message.render", "message.textConversion",
-                "embed.bind", "poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet",
+        Set<String> common = Set.of("message.bind", "message.render", "message.textConversion",
+                "embed.bind", "poll.bind", "poll.answerBind",
                 "forum.assets", "forum.file", "forum.request");
         DiscordVersion[] versions = DiscordVersions.all();
         assertTrue("No registered Discord versions", versions.length > 0);
@@ -55,6 +54,11 @@ public class HookProfileInventoryTest {
             assertEquals(version, config.versionCode());
             JSONObject root = config.snapshot();
             JSONObject hooks = root.getJSONObject("hooks");
+            Set<String> supported = new HashSet<>(common);
+            if ("raw".equals(hooks.getJSONObject("poll.bind").getString("textSource"))) {
+                supported.add("poll.textSet");
+                supported.add("poll.accessibilitySet");
+            }
             Set<String> configured = new HashSet<>();
             hooks.keys().forEachRemaining(configured::add);
             assertEquals(supported, configured);
@@ -70,19 +74,18 @@ public class HookProfileInventoryTest {
                 int count = target.getInt("parameterCount");
                 assertTrue(context, count >= 0);
                 assertTrue(context, target.get("static") instanceof Boolean);
-                JSONObject types = target.optJSONObject("parameterTypes");
-                if (types != null) {
-                    Iterator<String> keys = types.keys();
-                    while (keys.hasNext()) {
-                        String key = keys.next();
-                        int index = Integer.parseInt(key);
-                        assertEquals(context, Integer.toString(index), key);
-                        assertTrue(context, index >= 0 && index < count);
-                        assertTrue(context, types.get(key) instanceof String);
-                        String type = types.getString(key);
-                        assertFalse(context, type.isEmpty());
-                        assertFalse(context, type.contains("*"));
-                    }
+                JSONObject types = target.getJSONObject("parameterTypes");
+                assertEquals(context, count, types.length());
+                Iterator<String> keys = types.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    int index = Integer.parseInt(key);
+                    assertEquals(context, Integer.toString(index), key);
+                    assertTrue(context, index >= 0 && index < count);
+                    assertTrue(context, types.get(key) instanceof String);
+                    String type = types.getString(key);
+                    assertFalse(context, type.isEmpty());
+                    assertFalse(context, type.contains("*"));
                 }
             }
             JSONArray required = root.getJSONArray("requiredHooks");

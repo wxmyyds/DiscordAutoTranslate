@@ -18,8 +18,8 @@ description: 为新的 Discord Android versionCode 定位、实现和核验原�
 | `message.bind` | 消息 ID、频道、GuildId、正文和编辑时间；Loaded 引用类、引用消息、systemContent 及回复预览字段链 |
 | `message.render`、`message.textConversion` | View、content、ID 和 context 参数，私有测量 TextView 的无参 getter，正文与回复是否在绑定作用域内转换 |
 | `embed.bind` | 模型和 ID 来自参数还是 accessory，宿主是 receiver 还是字段，标题、描述与字段名值的类型 |
-| `poll.bind`、`poll.answerBind` | 完整答案列表、消息和答案 ID、adapter、holder、文字与图片两类 binding 的字段路径 |
-| `poll.textSet`、`poll.accessibilitySet` | setter 的 receiver、内容参数与同步调用位置 |
+| `poll.bind`、`poll.answerBind` | 完整答案列表、消息和答案 ID、adapter、holder、文字与图片两类 binding 的字段路径；按题目和选项的真实文本类型配置 `textSource` |
+| 投票文本写入 | `raw` 核对 `poll.textSet`、`poll.accessibilitySet` 的 receiver、参数及同步位置；`structured` 核对题目、文字答案和图片说明是否在各自绑定内同步调用 `message.textConversion`，核实源对象和消息 ID，不重复登记 setter |
 
 核对 `types`、`accessors`、`fields` 和 `members` 的声明类型与继承关系。结构节点核对 Primitive、Annotated、Text 构造器和容器 copy/componentN 或 nodeConstructors。点击核对宿主 span 的父类、接口、构造器、callback、mask；刷新核对 holder、adapter、位置、observable 与绑定缓存字段。
 

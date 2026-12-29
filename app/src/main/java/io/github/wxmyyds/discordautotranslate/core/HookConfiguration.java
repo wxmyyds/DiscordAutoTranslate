@@ -194,10 +194,26 @@ public final class HookConfiguration {
     }
 
     private static void validatePollInput(JSONObject hooks) throws JSONException {
-        String[] ids = {"poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet"};
-        boolean present = false;
-        for (String id : ids) present |= hooks.has(id);
-        if (!present) return;
+        boolean hasSetter = hooks.has("poll.textSet") || hooks.has("poll.accessibilitySet");
+        if (!hooks.has("poll.bind") && !hooks.has("poll.answerBind") && !hasSetter) return;
+        String source = requireExactSelectorString(hooks.getJSONObject("poll.bind").get("textSource"),
+                "Poll text source");
+        String[] ids;
+        if ("raw".equals(source)) {
+            ids = new String[]{"poll.bind", "poll.answerBind", "poll.textSet", "poll.accessibilitySet"};
+        } else if ("structured".equals(source)) {
+            JSONObject conversion = hooks.getJSONObject("message.textConversion");
+            if (hasSetter || !conversion.optBoolean("enabled", true))
+                throw new JSONException("Structured Poll requires only the shared text conversion");
+            int count = conversion.getJSONObject("target").getInt("parameterCount");
+            validateIndex(conversion, "contentArgument", count);
+            validateIndex(conversion, "messageIdArgument", count);
+            if (conversion.getInt("contentArgument") == conversion.getInt("messageIdArgument"))
+                throw new JSONException("Poll content and message ID must be distinct");
+            ids = new String[]{"poll.bind", "poll.answerBind"};
+        } else {
+            throw new JSONException("Unknown Poll text source");
+        }
         for (String id : ids) {
             JSONObject spec = hooks.getJSONObject(id);
             if (!spec.getBoolean("enabled") || spec.getJSONObject("target").getBoolean("static")) {

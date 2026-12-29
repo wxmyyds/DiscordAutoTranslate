@@ -332,9 +332,7 @@ public final class MessageHooks {
                         TextExtractor.Result extracted = null;
                         try {
                             if (messageId != null) {
-                                // 内容身份映射由显式绑定/渲染入口建立；此处只读取并应用已有状态。
-                                HookBridge.get().rememberContent(messageId, source);
-
+                                // A synchronous card identity must never overwrite the canonical body mapping.
                                 HookBridge.ReferencedTranslation reused = replyConversion
                                         ? (replyBody ? HookBridge.get().referencedTranslation(messageId, reply.editedTimestamp) : null)
                                         : HookBridge.get().currentTranslation(messageId, source);

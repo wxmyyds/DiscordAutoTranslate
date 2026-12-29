@@ -46,6 +46,37 @@ public class PollStateKeyTest {
     }
 
     @Test
+    public void codeOnlyQuestionControlsActiveOptionsButNotAnIdleCard() {
+        Object codeOnly = new ContentNodesTest.AnnotatedStructurableText(java.util.Collections.singletonList(
+                new ContentNodesTest.InlineCodeContentNode("not translated")));
+        TextExtractor.Result extracted = TextExtractor.extract(codeOnly);
+        assertNotNull(extracted);
+        assertEquals(0, extracted.textNodeCount);
+        assertEquals("<keep1/>", extracted.text);
+        String title = bridge.pollStateKey(ROW, "question", codeOnly);
+        String option = key(ROW, "answer:a", "Yes");
+        CardState.Card card = CardState.bind(ROW, title, Arrays.asList(title, option));
+        try {
+            StateStore.Entry question = store.obtain(title, finalHash(title));
+            StateStore.Entry answer = store.obtain(option, finalHash(option));
+            assertEquals(StateStore.Status.IDLE, InlineIconInjector.iconStatus(title, extracted, question, card));
+            for (StateStore.Status status : new StateStore.Status[]{StateStore.Status.TRANSLATING,
+                    StateStore.Status.TRANSLATED, StateStore.Status.FAILED}) {
+                answer.status = status;
+                assertEquals(status, InlineIconInjector.iconStatus(title, extracted, question, card));
+                assertEquals(StateStore.Status.IDLE, InlineIconInjector.iconStatus(option, extracted, answer, card));
+                assertEquals(StateStore.Status.IDLE, InlineIconInjector.iconStatus(ROW, extracted, answer, null));
+            }
+            assertEquals(StateStore.Status.IDLE, InlineIconInjector.iconStatus(title, null, question, card));
+            CardState.invalidate(ROW);
+            assertEquals(StateStore.Status.IDLE, InlineIconInjector.iconStatus(title, extracted, question,
+                    CardState.forKey(title)));
+        } finally {
+            CardState.clear();
+        }
+    }
+
+    @Test
     public void rowQuestionAnswerAndEmbedNamespacesAreDistinctWithOneContentHash() {
         String question = key(ROW, "question", "same label");
         String first = key(ROW, "answer:a", "same label");

@@ -28,7 +28,7 @@ public class PollBindingTest {
     }
     private static String key(PollBinding binding) {
         return HookBridge.get().pollStateKey(binding.messageId, binding.slot,
-                new ContentNodesTest.PrimitiveStructurableText(binding.text));
+                new ContentNodesTest.PrimitiveStructurableText((String) binding.text));
     }
 
     private static final class Label {
@@ -161,12 +161,97 @@ public class PollBindingTest {
     }
 
     private static PollBinding question(QuestionHolder holder, Accessory accessory) throws Exception {
-        return PollBinding.question(holder, questionArgs(accessory), questionSpec());
+        return PollBinding.question(holder, questionArgs(accessory), questionSpec(), false);
     }
 
     private static PollBinding answer(Adapter adapter, AnswerHolder holder, Object position)
             throws Exception {
-        return PollBinding.answer(adapter, answerArgs(holder, position), answerSpec());
+        return PollBinding.answer(adapter, answerArgs(holder, position), answerSpec(), false);
+    }
+
+    @Test
+    public void pollScopeShadowsGlobalSourcesAndRestoresNestedConversionsAfterFailure() throws Exception {
+        HookBridge bridge = HookBridge.get();
+        Object shared = new ContentNodesTest.AnnotatedStructurableText(Collections.singletonList(
+                new ContentNodesTest.TextContentNode("shared label")));
+        PollBinding question = PollBinding.question(new QuestionHolder(), questionArgs(new Accessory(ROW, shared)),
+                questionSpec(), true);
+        String title = bridge.pollStateKey(ROW, question.slot, shared);
+        Adapter adapter = new Adapter(Collections.singletonList(new AnswerItem(ROW, "a", shared)));
+        Object unrelated = new ContentNodesTest.PrimitiveStructurableText("body");
+        bridge.rememberContent(OTHER_ROW, shared);
+        bridge.rememberContent(ROW, unrelated);
+        try {
+            try (PollHooks.Scope outer = new PollHooks.Scope(question, shared, title, null)) {
+                assertEquals(title, bridge.resolveMessageId(shared));
+                assertNull(bridge.resolveMessageId(unrelated));
+                assertTrue(InlineIconInjector.currentHost().allows(title));
+                for (Object views : new Object[]{new TextAnswerBinding(), new ImageAnswerBinding()}) {
+                    PollBinding answer = PollBinding.answer(adapter, answerArgs(new AnswerHolder(views), 0),
+                            answerSpec(), true);
+                    String key = bridge.pollStateKey(ROW, answer.slot, shared);
+                    try (PollHooks.Scope nested = new PollHooks.Scope(answer, answer.text, key, null)) {
+                        assertEquals(key, bridge.resolveMessageId(shared));
+                        assertFalse(InlineIconInjector.currentHost().allows(key));
+                        assertFalse(InlineIconInjector.currentHost().allows(title));
+                        try (PollHooks.Scope blocked = new PollHooks.Scope(null, null, null, null)) {
+                            assertNull(bridge.resolveMessageId(shared));
+                            assertNull(bridge.resolveMessageId(unrelated));
+                        }
+                        assertEquals(key, bridge.resolveMessageId(shared));
+                    }
+                    assertEquals(title, bridge.resolveMessageId(shared));
+                }
+            }
+            assertNull(InlineIconInjector.currentHost());
+            assertEquals(OTHER_ROW, bridge.resolveMessageId(shared));
+            assertEquals(ROW, bridge.resolveMessageId(unrelated));
+        } finally {
+            bridge.reset();
+        }
+    }
+
+    @Test
+    public void structuredTextKeepsTheHostObjectAndUsesTheSharedConversionSource() throws Exception {
+        ContentNodesTest.PrimitiveStructurableText source =
+                new ContentNodesTest.PrimitiveStructurableText("structured question");
+        Accessory accessory = new Accessory(ROW, source);
+        PollBinding binding = PollBinding.question(new QuestionHolder(), questionArgs(accessory),
+                questionSpec(), true);
+        assertSame(source, binding.text);
+        assertSame(source, PollBinding.original(binding.text));
+        assertEquals(ROW, binding.messageId);
+        assertFalse(binding.matches(binding.receiver, source, false));
+        AnswerItem item = new AnswerItem(ROW, "structured-answer", source);
+        PollBinding answer = PollBinding.answer(new Adapter(Collections.singletonList(item)),
+                answerArgs(new AnswerHolder(new TextAnswerBinding()), 0), answerSpec(), true);
+        assertSame(source, answer.text);
+        assertSame(source, PollBinding.readText(item, answerSpec(), true));
+        assertEquals("answer:structured-answer", answer.slot);
+        assertThrows(IllegalStateException.class, () -> PollBinding.question(
+                new QuestionHolder(), questionArgs(new Accessory(ROW, new StringBuilder("bad"))),
+                questionSpec(), true));
+    }
+
+    @Test
+    public void rawSetterAndStructuredConversionShareOneQuestionControlPerBinding() throws Exception {
+        for (boolean structured : new boolean[]{false, true}) {
+            String raw = "Question";
+            Object source = new ContentNodesTest.PrimitiveStructurableText(raw);
+            PollBinding binding = PollBinding.question(new QuestionHolder(),
+                    questionArgs(new Accessory(ROW, structured ? source : raw)), questionSpec(), structured);
+            String key = HookBridge.get().pollStateKey(ROW, binding.slot, source);
+            assertEquals(!structured, binding.matches(binding.receiver, raw, false));
+            try (PollHooks.Scope current = new PollHooks.Scope(binding, source, key, null)) {
+                assertEquals(key, HookBridge.get().resolveMessageId(source));
+                InlineIconInjector.HostScope host = InlineIconInjector.currentHost();
+                assertTrue(host.allows(key));
+                host.recordInjection(key);
+                assertFalse(host.allows(key));
+            }
+            assertNull(InlineIconInjector.currentHost());
+            assertNull(HookBridge.get().resolveMessageId(source));
+        }
     }
 
     @Test
@@ -349,9 +434,9 @@ public class PollBindingTest {
         List<?> all = PollBinding.options(questionArgs(accessory), questionSpec());
         assertSame(accessory.options, all);
         assertEquals("answer:a", PollBinding.optionSlot(all.get(0), ROW, answerSpec()));
-        assertEquals("first hidden option", PollBinding.optionText(all.get(0), answerSpec()));
+        assertEquals("first hidden option", PollBinding.readText(all.get(0), answerSpec(), false));
         assertEquals("answer:b", PollBinding.optionSlot(all.get(1), ROW, answerSpec()));
-        assertEquals("last hidden option", PollBinding.optionText(all.get(1), answerSpec()));
+        assertEquals("last hidden option", PollBinding.readText(all.get(1), answerSpec(), false));
         assertThrows(IllegalStateException.class,
                 () -> PollBinding.optionSlot(first, OTHER_ROW, answerSpec()));
         accessory.options = "not a list";
@@ -370,12 +455,12 @@ public class PollBindingTest {
             assertThrows(IllegalStateException.class, () -> answer(new Adapter(items), holder, 0));
         }
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                Collections.emptyList(), answerSpec()));
+                Collections.emptyList(), answerSpec(), false));
         assertThrows(IllegalStateException.class, () -> PollBinding.question(new QuestionHolder(),
-                Collections.emptyList(), questionSpec()));
+                Collections.emptyList(), questionSpec(), false));
         JSONObject negativeArgument = answerSpec().put("holderArgument", -1);
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                answerArgs(holder, 0), negativeArgument));
+                answerArgs(holder, 0), negativeArgument, false));
     }
 
     @Test
@@ -407,7 +492,7 @@ public class PollBindingTest {
         for (String configuredPath : Arrays.asList("messageIdPath", "textPath", "hostPath", "textViewPath")) {
             JSONObject spec = questionSpec().put(configuredPath, fields("missing"));
             assertThrows(IllegalStateException.class,
-                    () -> PollBinding.question(questionHolder, questionArgs(accessory), spec));
+                    () -> PollBinding.question(questionHolder, questionArgs(accessory), spec, false));
         }
         Adapter adapter = new Adapter(Collections.singletonList(new AnswerItem(ROW, "a", "answer")));
         AnswerHolder textHolder = new AnswerHolder(new TextAnswerBinding());
@@ -415,11 +500,11 @@ public class PollBindingTest {
                 "textPath", "holderBindingPath", "textViewPath")) {
             JSONObject spec = answerSpec().put(configuredPath, fields("missing"));
             assertThrows(IllegalStateException.class,
-                    () -> PollBinding.answer(adapter, answerArgs(textHolder, 0), spec));
+                    () -> PollBinding.answer(adapter, answerArgs(textHolder, 0), spec, false));
         }
         JSONObject imageSpec = answerSpec().put("imageViewPath", fields("missing"));
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                answerArgs(new AnswerHolder(new ImageAnswerBinding()), 0), imageSpec));
+                answerArgs(new AnswerHolder(new ImageAnswerBinding()), 0), imageSpec, false));
         for (Object unknown : Arrays.asList(null, new UnknownAnswerBinding())) {
             assertThrows(IllegalStateException.class,
                     () -> answer(adapter, new AnswerHolder(unknown), 0));

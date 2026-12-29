@@ -230,7 +230,7 @@ public final class HookBridge {
     /**
      * 反查某个 {@code StructurableText} 属于哪条消息。
      *
-     * <p>按当前对象身份读取；Embed 在同步绑定作用域内使用已捕获的段键，
+     * <p>按当前对象身份读取；Embed 和投票在同步绑定作用域内使用已捕获的段键，
      * 其他消费者读取规范身份映射。不得按正文哈希反查消息 ID。</p>
      */
     @Nullable

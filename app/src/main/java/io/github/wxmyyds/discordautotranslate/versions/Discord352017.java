@@ -183,6 +183,7 @@ final class Discord352017 extends DiscordVersion {
                         "k9.l"),
                 new JSONObject()
                         .put("enabled", true)
+                        .put("textSource", "raw")
                         .put("accessoryArgument", 0)
                         .put("optionsPath", list("h"))
                         .put("messageIdPath", list("e"))
