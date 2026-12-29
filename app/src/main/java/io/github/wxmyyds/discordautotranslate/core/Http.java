@@ -225,8 +225,8 @@ public final class Http {
                 cookieStore.saveFromResponse(targetUrl, conn.getHeaderFields());
             }
             request.checkCancelled();
-            ProjectLog.info("api.http.response httpStatus=" + status);
             boolean success = status >= 200 && status < 300;
+            if (!success) ProjectLog.warn("api.http.response httpStatus=" + status);
             InputStream input = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             request.checkCancelled();
             String body = readResponse(input, request, success ? decoder : new RawDecoder());

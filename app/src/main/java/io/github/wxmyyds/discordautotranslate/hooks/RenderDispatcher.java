@@ -81,10 +81,6 @@ public final class RenderDispatcher {
             return;
         }
         String bound = HookBridge.get().messageIdOf(contentView);
-        ProjectLog.info("rerender queued targetValid="
-                + (contentView == null || messageId == null
-                || RerenderRegistry.stillBound(messageId, bound))
-                + " viewAttached=" + (contentView != null && contentView.isAttachedToWindow()));
         if (contentView != null && messageId != null && !RerenderRegistry.stillBound(messageId, bound)) {
             return;
         }
@@ -99,10 +95,6 @@ public final class RenderDispatcher {
                     && !RerenderRegistry.stillBound(messageId, currentBound)) {
                 return;
             }
-            ProjectLog.info("rerender dispatched viewAttached="
-                    + (contentView != null && contentView.isAttachedToWindow())
-                    + " viewClass=" + (contentView == null
-                    ? "null" : contentView.getClass().getName()));
             invokeRerender(invocationTarget, contentView, messageId, method, args);
         });
     }
@@ -127,8 +119,6 @@ public final class RenderDispatcher {
         } finally {
             if (previous == null) RERENDERING.remove(); else RERENDERING.set(previous);
         }
-        ProjectLog.info("rerender method completed viewAttached="
-                + (view != null && view.isAttachedToWindow()));
         // 回复引用的调用目标是容器，真正需要重新绑定的是内部正文视图。
         RowRefresher.postInvalidateRow(HookBridge.get()::messageIdOf, messageId, view);
     }

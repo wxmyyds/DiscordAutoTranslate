@@ -345,7 +345,7 @@ public class ApiTestDiagnosticsTest {
     }
 
     @Test
-    public void savedLoggingGateControlsOfflineStartHttpAndCompletionAndNeverLogsContent()
+    public void savedLoggingGateControlsTestStartAndCompletionAndNeverLogsContent()
             throws Exception {
         for (boolean enabled : new boolean[]{true, false, true}) {
             Config.Snapshot cfg = config(CHAT, false, enabled);
@@ -374,14 +374,12 @@ public class ApiTestDiagnosticsTest {
                             connection.getRequestProperty(ANTHROPIC.equals(protocol) ? "x-api-key" : "Authorization"));
                     assertEquals("private-header-value", connection.getRequestProperty("X-Private-Tenant"));
                     assertEntries(enabled, start(ApiTester.TestKind.TRANSLATION, protocol, streaming),
-                            "api.http.response httpStatus=200",
                             "api.test.complete test=TRANSLATION outcome=SUCCESS");
                     harness.assertReleased(1);
                     entries.clear();
                     assertSuccess(harness.call(ApiTester.TestKind.CONNECTION, PRIVATE_INPUT),
                             ApiTester.TestKind.CONNECTION, null);
                     assertEntries(enabled, start(ApiTester.TestKind.CONNECTION, protocol, streaming),
-                            "api.http.response httpStatus=200",
                             "api.test.complete test=CONNECTION outcome=SUCCESS");
                     harness.assertReleased(2);
                 }
@@ -401,13 +399,13 @@ public class ApiTestDiagnosticsTest {
             assertSuccess(harness.call(ApiTester.TestKind.CONNECTION, PRIVATE_INPUT),
                     ApiTester.TestKind.CONNECTION, null);
             assertEntries(savedEnabled, start(ApiTester.TestKind.CONNECTION, CHAT, false),
-                    "api.http.response httpStatus=200", "api.test.complete test=CONNECTION outcome=SUCCESS");
+                    "api.test.complete test=CONNECTION outcome=SUCCESS");
             harness.assertReleased(1);
         }
     }
 
     @Test
-    public void capturedFailureLogsIncludeExactUpstreamBodyWhenEnabled()
+    public void httpErrorsKeepTheBodyInTestResultsButOnlyLogStatusWhenEnabled()
             throws Exception {
         for (boolean enabled : new boolean[]{false, true}) {
             Config.Snapshot cfg = config(CHAT, false, enabled);
@@ -439,13 +437,10 @@ public class ApiTestDiagnosticsTest {
                                     ? "服务返回 JSON 错误响应" : "HTTP " + status,
                             status == 200 ? null : PRIVATE_BODY);
                     if (status == 200) {
-                        assertEntries(enabled, start(kind, CHAT, false),
-                                "api.http.response httpStatus=200", completion(result));
+                        assertEntries(enabled, start(kind, CHAT, false), completion(result));
                     } else {
                         assertEntries(enabled, start(kind, CHAT, false),
-                                "api.http.response httpStatus=" + status,
-                                "api.upstream.error body=" + PRIVATE_BODY,
-                                completion(result));
+                                "api.http.response httpStatus=" + status, completion(result));
                     }
                     http.assertReleased(1);
                 }
@@ -467,7 +462,7 @@ public class ApiTestDiagnosticsTest {
     }
 
     @Test
-    public void decoderValidationEmptyAndTimeoutFailuresKeepHttp200InCapturedSafeLogs()
+    public void decoderValidationEmptyAndTimeoutFailuresDoNotLogSuccessStatus()
             throws Exception {
         for (boolean enabled : new boolean[]{false, true}) {
             for (String protocol : PROTOCOLS) {
@@ -484,14 +479,12 @@ public class ApiTestDiagnosticsTest {
                             if (kind == ApiTester.TestKind.CONNECTION && !text.isEmpty()) {
                                 assertSuccess(result, kind, null);
                                 assertEntries(enabled, start(kind, protocol, streaming),
-                                        "api.http.response httpStatus=200",
                                         "api.test.complete test=CONNECTION outcome=SUCCESS");
                             } else {
                                 assertFailure(result, kind, text.isEmpty()
                                         ? "提取到的译文为空"
                                         : "译文未通过防损坏校验：" + translationViolation(text), null);
-                                assertEntries(enabled, start(kind, protocol, streaming),
-                                        "api.http.response httpStatus=200", completion(result));
+                                assertEntries(enabled, start(kind, protocol, streaming), completion(result));
                             }
                             harness.assertReleased(1);
                         }
@@ -508,8 +501,7 @@ public class ApiTestDiagnosticsTest {
                                     ? stoppedMessage(protocol)
                                     : streaming ? incompleteMessage(protocol)
                                     : "响应不是完整合法 JSON", null);
-                            assertEntries(enabled, start(kind, protocol, streaming),
-                                    "api.http.response httpStatus=200", completion(result));
+                            assertEntries(enabled, start(kind, protocol, streaming), completion(result));
                             harness.assertReleased(1);
                         }
                         entries.clear();
@@ -521,8 +513,7 @@ public class ApiTestDiagnosticsTest {
                         Harness harness = new Harness(cfg, url -> connection);
                         ApiTester.Result result = harness.call(kind, PRIVATE_INPUT);
                         assertFailure(result, kind, "请求超时（1000ms）", null);
-                        assertEntries(enabled, start(kind, protocol, streaming),
-                                "api.http.response httpStatus=200", completion(result));
+                        assertEntries(enabled, start(kind, protocol, streaming), completion(result));
                         harness.assertReleased(1);
                     }
                 }
@@ -544,8 +535,7 @@ public class ApiTestDiagnosticsTest {
             assertFailure(result, ApiTester.TestKind.TRANSLATION,
                     "译文未通过防损坏校验：译文长度异常（1/" + input.length() + "）：疑似内容丢失",
                     null);
-            assertEntries(enabled, start(ApiTester.TestKind.TRANSLATION, CHAT, false),
-                    "api.http.response httpStatus=200", completion(result));
+            assertEntries(enabled, start(ApiTester.TestKind.TRANSLATION, CHAT, false), completion(result));
             for (Entry entry : entries) {
                 assertFalse(entry.message.contains(Integer.toString(input.length())));
                 assertFalse(entry.message.contains("1/"));
@@ -822,10 +812,9 @@ public class ApiTestDiagnosticsTest {
             Entry entry = entries.get(i);
             assertEquals("DiscordAutoTranslate", entry.tag);
             assertEquals(messages[i], entry.message);
-            boolean upstreamBodyLine = entry.message.startsWith("api.upstream.error body=");
-            assertEquals(messages[i].contains("outcome=FAILURE") || upstreamBodyLine
+            assertEquals(messages[i].contains("outcome=FAILURE") || messages[i].startsWith("api.http.response ")
                     ? Log.WARN : Log.INFO, entry.priority);
-            if (!upstreamBodyLine) for (String secret : new String[]{PRIVATE_INPUT, PRIVATE_BODY, PRIVATE_URL, PRIVATE_KEY,
+            for (String secret : new String[]{PRIVATE_INPUT, PRIVATE_BODY, PRIVATE_URL, PRIVATE_KEY,
                     PRIVATE_HEADERS, "private-header-value", PRIVATE_MESSAGE, "private DM",
                     "private response", "private.invalid", ApiTester.DEFAULT_TEST_TEXT}) {
                 assertFalse(entry.message.contains(secret));

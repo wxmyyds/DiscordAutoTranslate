@@ -7,9 +7,7 @@ import androidx.annotation.Nullable;
 import java.util.HashSet;
 import java.util.Set;
 
-/**
- * Sole project log output. Fixed diagnostics; raw non-2xx upstream error bodies are the sole content exception.
- */
+/** Sole project log output. Never pass request or response content to the logger. */
 public final class ProjectLog {
     private static final String TAG = "DiscordAutoTranslate";
     private static final Set<String> REPORTED = new HashSet<>();

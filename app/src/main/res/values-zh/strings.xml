@@ -32,7 +32,7 @@
     <string name="hint_translation_off">不发起新翻译，已有译文仍可切换。</string>
     <string name="hint_logging_on">保存后记录设置页 logcat 日志；同步并重启后记录 Discord 的项目日志。</string>
     <string name="hint_logging_off">保存后停止设置页项目日志；同步并重启后停止 Discord 的项目日志。不删除已有日志。</string>
-    <string name="hint_logging_privacy">非 2xx 上游 HTTP 错误原文会记入启用的日志，可能含敏感信息，分享前请检查。</string>
+    <string name="hint_logging_privacy">项目日志不记录请求或响应正文。测试结果可能包含敏感信息，分享前请检查。</string>
     <string name="hint_streaming_on">使用 SSE 接收响应，完整校验后显示译文。</string>
     <string name="hint_streaming_off">使用非流式 JSON 接收完整响应。</string>
     <string name="hint_streaming_protocol">请选择支持流式请求的有效协议。</string>

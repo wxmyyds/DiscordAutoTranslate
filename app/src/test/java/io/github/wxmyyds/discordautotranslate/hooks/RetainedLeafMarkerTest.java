@@ -121,7 +121,6 @@ public class RetainedLeafMarkerTest {
         ContentNodes.Rejection failure = assertThrows(ContentNodes.Rejection.class,
                 () -> ContentNodes.replaceChecked(plainNull, "甲\n乙"));
         assertEquals(ContentNodes.RejectionReason.STYLE_OPEN, failure.reason);
-        assertEquals("", failure.structure);
         assertNull(ContentNodes.replacePlanned(plainNull, "甲\n乙"));
     }
 

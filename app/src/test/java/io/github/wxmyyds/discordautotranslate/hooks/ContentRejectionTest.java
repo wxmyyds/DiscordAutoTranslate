@@ -112,8 +112,7 @@ public class ContentRejectionTest {
                 TextExtractor.extractTree(ContentTree.compile(output)).text);
         assertEquals("Title", ((TextContentNode) paragraph.getContent().get(0)).getContent());
         assertEquals("5M+ FREE TOKENS", body.getContent());
-        ContentNodes.Rejection missing = rejected(source, "标题 500万以上免费令牌", STYLE_OPEN);
-        assertEquals("", missing.structure);
+        rejected(source, "标题 500万以上免费令牌", STYLE_OPEN);
     }
 
     @Test public void explicitLineCountMismatchReportsExpectedAndActual() {

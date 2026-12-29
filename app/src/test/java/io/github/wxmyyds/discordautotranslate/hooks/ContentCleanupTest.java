@@ -176,7 +176,7 @@ public class ContentCleanupTest {
         assertEquals(EnumSet.allOf(ContentTree.Kind.class), seen);
         assertSame(Collections.emptyList(), tree.root.children.get(2).children);
         assertFalse(capturedSequence(tree.root.children.get(2)).children.isEmpty());
-        assertSame(tree.root.children.get(0), tree.events.get(0).containers.get(0));
+        assertSame(tree.root.children.get(0).children.get(0), tree.events.get(0).node);
     }
 
     @Test public void sharedContainerPositionsKeepSeparateSnapshotsAfterHostListsMutate() throws Exception {
@@ -197,8 +197,8 @@ public class ContentCleanupTest {
         assertSame(second.children, capturedSequence(second).children);
         assertSame(children, capturedSequence(first).original);
         assertSame(children, capturedSequence(second).original);
-        assertSame(first, tree.events.get(0).containers.get(0));
-        assertSame(second, tree.events.get(2).containers.get(0));
+        assertSame(first.children.get(0), tree.events.get(0).node);
+        assertSame(second.children.get(0), tree.events.get(2).node);
         children.clear();
         children.add(text("Changed host text"));
         source.clear();

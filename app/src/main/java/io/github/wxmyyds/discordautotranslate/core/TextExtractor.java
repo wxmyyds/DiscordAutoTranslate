@@ -114,26 +114,6 @@ public final class TextExtractor {
         return null;
     }
 
-    /** Node type diagnostics consume the same captured plan; never reread host children. */
-    public static String typeSummary(@Nullable Object input, @Nullable Result extracted) {
-        List<String> types = new java.util.ArrayList<>();
-        if (input != null) appendType(input, types);
-        if (extracted != null && extracted.tree != null) {
-            for (ContentTree.Event event : extracted.tree.events) {
-                if (types.size() >= 24) break;
-                if (event.node.original != null) appendType(event.node.original, types);
-            }
-        }
-        return types.isEmpty() ? "empty" : String.join(",", types);
-    }
-
-    private static void appendType(Object node, List<String> types) {
-        String semantic = HookConfiguration.semanticTypeName(node.getClass());
-        String type = node.getClass().getName() + "="
-                + (semantic == null ? "UNMAPPED" : semantic);
-        if (!types.contains(type)) types.add(type);
-    }
-
     @Nullable
     public static Result extract(@Nullable Object structurableText) {
         if (structurableText == null) {

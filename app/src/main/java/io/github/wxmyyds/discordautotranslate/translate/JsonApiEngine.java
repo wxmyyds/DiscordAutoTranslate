@@ -6,7 +6,6 @@ import io.github.wxmyyds.discordautotranslate.core.Config;
 import io.github.wxmyyds.discordautotranslate.core.GoogleTranslate;
 import io.github.wxmyyds.discordautotranslate.core.Http;
 import io.github.wxmyyds.discordautotranslate.core.Protocols;
-import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 import io.github.wxmyyds.discordautotranslate.core.Scheduler;
 import io.github.wxmyyds.discordautotranslate.core.Segments;
 import io.github.wxmyyds.discordautotranslate.core.TranslationException;
@@ -141,7 +140,7 @@ public final class JsonApiEngine implements Scheduler.Engine {
 
         // 3) HTTP 错误保留状态码语义与未经修改的上游响应正文
         if (!resp.isSuccess()) {
-            throw upstreamHttpError(resp);
+            throw new UpstreamHttpException("HTTP " + resp.status, resp.body == null ? "" : resp.body);
         }
 
         // Successful HTTP bodies have already passed the selected protocol decoder.
@@ -229,14 +228,5 @@ public final class JsonApiEngine implements Scheduler.Engine {
         if (anthropic && headers.get("anthropic-version") == null) {
             headers.add("anthropic-version", "2023-06-01");
         }
-    }
-
-    /** Logs the exact error body under the saved gate and retains it for UI display. */
-    private TranslationException upstreamHttpError(Http.Response resp) {
-        if (resp.body != null && !resp.body.isEmpty()) {
-            ProjectLog.warn("api.upstream.error body=" + resp.body);
-        }
-        return new UpstreamHttpException("HTTP " + resp.status,
-                resp.body == null ? "" : resp.body);
     }
 }
