@@ -10,12 +10,13 @@ import java.util.List;
 final class PollBinding {
     final String messageId;
     final String slot;
-    final String text;
+    /** Raw String for legacy profiles, or the exact StructurableText instance for structured profiles. */
+    final Object text;
     final Object host;
     final Object receiver;
     final boolean accessibility;
 
-    private PollBinding(String messageId, String slot, String text, Object host,
+    private PollBinding(String messageId, String slot, Object text, Object host,
                         Object receiver, boolean accessibility) {
         this.messageId = messageId;
         this.slot = slot;
@@ -29,27 +30,25 @@ final class PollBinding {
         if (!answer) return path(target, spec.getJSONArray("textViewPath"));
         Object holder = argument(args, spec.getInt("holderArgument"));
         Object binding = path(holder, spec.getJSONArray("holderBindingPath"));
-        return path(binding, answerViewPath(binding, spec));
+        return path(binding, spec.getJSONArray(isImageBinding(binding, spec) ? "imageViewPath" : "textViewPath"));
     }
 
-    private static JSONArray answerViewPath(Object binding, JSONObject spec) throws Exception {
-        if (binding != null && binding.getClass().getName().equals(spec.getString("textBindingClass")))
-            return spec.getJSONArray("textViewPath");
-        if (binding != null && binding.getClass().getName().equals(spec.getString("imageBindingClass")))
-            return spec.getJSONArray("imageViewPath");
+    private static boolean isImageBinding(Object binding, JSONObject spec) throws Exception {
+        if (binding != null && binding.getClass().getName().equals(spec.getString("textBindingClass"))) return false;
+        if (binding != null && binding.getClass().getName().equals(spec.getString("imageBindingClass"))) return true;
         throw new IllegalStateException("Unknown configured Poll answer binding type");
     }
 
-    static PollBinding question(Object holder, List<?> args, JSONObject spec) throws Exception {
+    static PollBinding question(Object holder, List<?> args, JSONObject spec, boolean structured) throws Exception {
         Object accessory = argument(args, spec.getInt("accessoryArgument"));
         String id = string(path(accessory, spec.getJSONArray("messageIdPath")));
-        Object text = path(accessory, spec.getJSONArray("textPath"));
+        Object text = readText(accessory, spec, structured);
         Object host = path(holder, spec.getJSONArray("hostPath"));
         Object receiver = path(holder, spec.getJSONArray("textViewPath"));
-        return new PollBinding(id, "question", string(text), host, receiver, false);
+        return new PollBinding(id, "question", text, host, receiver, false);
     }
 
-    static PollBinding answer(Object adapter, List<?> args, JSONObject spec) throws Exception {
+    static PollBinding answer(Object adapter, List<?> args, JSONObject spec, boolean structured) throws Exception {
         Object items = path(adapter, spec.getJSONArray("itemsPath"));
         if (!(items instanceof List<?>)) {
             throw new IllegalStateException("Configured Poll answers list unavailable");
@@ -65,20 +64,30 @@ final class PollBinding {
         if (answerId == null || answerId.isEmpty() || answerId.indexOf('\u0000') >= 0) {
             throw new IllegalStateException("Invalid Poll answer identity");
         }
-        String text = string(path(item, spec.getJSONArray("textPath")));
+        Object text = readText(item, spec, structured);
         Object holder = argument(args, spec.getInt("holderArgument"));
         Object binding = path(holder, spec.getJSONArray("holderBindingPath"));
-        boolean accessibility;
-        JSONArray viewPath = answerViewPath(binding, spec);
-        if (binding != null && binding.getClass().getName().equals(spec.getString("textBindingClass"))) {
-            accessibility = false;
-        } else if (binding != null && binding.getClass().getName().equals(spec.getString("imageBindingClass"))) {
-            accessibility = true;
-        } else {
-            throw new IllegalStateException("Unknown configured Poll answer binding type");
-        }
-        Object receiver = path(binding, viewPath);
+        boolean accessibility = isImageBinding(binding, spec);
+        Object receiver = path(binding, spec.getJSONArray(accessibility ? "imageViewPath" : "textViewPath"));
         return new PollBinding(id, "answer:" + answerId, text, receiver, receiver, accessibility);
+    }
+
+    /** A profile selects one native representation for the question and all answers. */
+    static Object readText(Object model, JSONObject spec, boolean structured) throws Exception {
+        Object text = path(model, spec.getJSONArray("textPath"));
+        if (!structured) return string(text);
+        if (text != null && !ContentNodes.isPrimitive(text) && !ContentNodes.isAnnotated(text)) {
+            throw new IllegalStateException("Unknown structured Poll text");
+        }
+        return text;
+    }
+
+    /** Only legacy Strings need wrapping. Keep the host's annotated model and its identity intact. */
+    static Object original(Object text) {
+        if (!(text instanceof String raw)) return text;
+        Object wrapped = StructurableTextFactory.primitive(raw);
+        if (wrapped == null) throw new IllegalStateException("Poll text construction failed");
+        return wrapped;
     }
 
     /** Native setter must match both its exact receiver and captured raw input. */
@@ -124,10 +133,6 @@ final class PollBinding {
         Object list = path(accessory, spec.getJSONArray("optionsPath"));
         if (!(list instanceof List<?>)) throw new IllegalStateException("Poll option list unavailable");
         return (List<?>) list;
-    }
-
-    static String optionText(Object item, JSONObject spec) throws Exception {
-        return string(path(item, spec.getJSONArray("textPath")));
     }
 
     static String optionSlot(Object item, String row, JSONObject spec) throws Exception {

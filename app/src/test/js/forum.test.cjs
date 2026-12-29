@@ -27,7 +27,7 @@ function bundlesFromVersionJava(version) {
     return entries;
 }
 
-for (const version of [340013, 352017]) {
+for (const version of [340013, 352017, 359024]) {
     for (const bundle of bundlesFromVersionJava(version)) {
         test('forum JSX bindings ' + version + ' ' + bundle.hash.slice(0, 8), async () => {
             const config = {modules: bundle.modules, prefix: 'test:', nativeModule: bundle.nativeModule};

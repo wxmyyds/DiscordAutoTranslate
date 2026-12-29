@@ -2,6 +2,7 @@ package io.github.wxmyyds.discordautotranslate.core;
 
 import static org.junit.Assert.*;
 
+import io.github.wxmyyds.discordautotranslate.versions.DiscordVersion;
 import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 
 import org.json.JSONObject;
@@ -15,8 +16,8 @@ public class ShippedHookProfileTest {
 
     @Test
     public void inactiveFeaturePathsAndDiagnosticFieldsAreNotShipped() throws Exception {
-        for (int version : new int[]{340013, 352017}) {
-            JSONObject root = profile(version);
+        for (DiscordVersion version : DiscordVersions.all()) {
+            JSONObject root = version.configuration().snapshot();
             assertEquals(1, root.getInt("schemaVersion"));
             JSONObject hooks = root.getJSONObject("hooks");
             JSONObject embed = hooks.getJSONObject("embed.bind");
@@ -28,10 +29,10 @@ public class ShippedHookProfileTest {
                     "embedFieldsGetter", "embedFieldNameGetter", "embedFieldValueGetter"}) {
                 assertTrue(members == null || !members.has(key));
             }
-            for (String id : new String[]{"poll.bind", "poll.answerBind", "poll.textSet",
-                    "poll.accessibilitySet"}) {
-                assertTrue(hooks.has(id));
-            }
+            assertTrue(hooks.has("poll.answerBind"));
+            boolean raw = "raw".equals(hooks.getJSONObject("poll.bind").getString("textSource"));
+            assertEquals(raw, hooks.has("poll.textSet"));
+            assertEquals(raw, hooks.has("poll.accessibilitySet"));
             assertFalse(hooks.has("embed.postPreviewBind"));
             assertFalse(hooks.has("embed.postPreviewRender"));
             assertFalse(root.has("constructorFallbackTypes"));
@@ -60,16 +61,29 @@ public class ShippedHookProfileTest {
 
     @Test
     public void forumMetadataMustBeCompleteAndUnambiguous() throws Exception {
-        for (int version : new int[]{340013, 352017}) {
-            JSONObject root = profile(version);
+        for (DiscordVersion impl : DiscordVersions.all()) {
+            int version = impl.versionCode();
+            JSONObject root = impl.configuration().snapshot();
             JSONObject hooks = root.getJSONObject("hooks");
             JSONObject bundles = hooks.getJSONObject("forum.assets").getJSONObject("bundles");
-            String baseHash = version == 340013
-                    ? "81093651d0f9165fb59db2f51585253a61cc1aec"
-                    : "600274016f47c33dfe810789afd40a81318f4c34";
+            String baseHash = switch (version) {
+                case 340013 -> "81093651d0f9165fb59db2f51585253a61cc1aec";
+                case 352017 -> "600274016f47c33dfe810789afd40a81318f4c34";
+                case 359024 -> "7d3e812b7f90c8e30b72ef913bb3bbd23b636d17";
+                default -> throw new AssertionError("Missing base bundle fixture: " + version);
+            };
             JSONObject modules = bundles.getJSONObject(baseHash);
-            assertEquals(version == 340013 ? 11116 : 13129, modules.getInt("post"));
-            assertEquals(version == 340013 ? 11499 : 13421, modules.getInt("beginning"));
+            if (version == 359024) {
+                String[] names = {"react", "native", "jsx", "channels", "markup", "post", "gridHeader",
+                        "listBody", "preview", "beginning", "header", "shared"};
+                int[] ids = {19, 17, 21, 5093, 5797, 12465, 12467, 12490, 12493, 13497, 14743, 11818};
+                for (int i = 0; i < names.length; i++) {
+                    assertEquals(names[i], ids[i], modules.getInt(names[i]));
+                }
+            } else {
+                assertEquals(version == 340013 ? 11116 : 13129, modules.getInt("post"));
+                assertEquals(version == 340013 ? 11499 : 13421, modules.getInt("beginning"));
+            }
             if (version == 352017) {
                 JSONObject ota = bundles.getJSONObject("35c3e2d61efe0eba0547251a6e3be9851b983cf0");
                 assertEquals(13160, ota.getInt("post"));
@@ -272,7 +286,8 @@ public class ShippedHookProfileTest {
             }
         }
         JSONObject question = hooks.getJSONObject("poll.bind");
-        assertEquals(8, question.length());
+        assertEquals(9, question.length());
+        assertEquals("raw", question.getString("textSource"));
         assertEquals(0, question.getInt("accessoryArgument"));
         assertEquals("[\"answers\"]", question.getJSONArray("optionsPath").toString());
         assertEquals("[\"messageId\"]", question.getJSONArray("messageIdPath").toString());
@@ -299,22 +314,30 @@ public class ShippedHookProfileTest {
 
     @Test
     public void malformedPollProfilesRejectBeforeInstallation() throws Exception {
-        for (int version : new int[]{340013, 352017}) {
+        for (DiscordVersion impl : DiscordVersions.all()) {
+            int version = impl.versionCode();
             for (int caseIndex = 0; caseIndex < 12; caseIndex++) {
                 JSONObject root = profile(version);
                 JSONObject hooks = root.getJSONObject("hooks");
+                JSONObject question = hooks.getJSONObject("poll.bind");
                 JSONObject answer = hooks.getJSONObject("poll.answerBind");
+                boolean structured = "structured".equals(question.getString("textSource"));
                 switch (caseIndex) {
-                    case 0: hooks.remove("poll.textSet"); break;
-                    case 1: hooks.getJSONObject("poll.bind").put("accessoryArgument", 4); break;
+                    case 0: hooks.remove(structured ? "message.textConversion" : "poll.textSet"); break;
+                    case 1: question.put("accessoryArgument",
+                            question.getJSONObject("target").getInt("parameterCount")); break;
                     case 2: answer.put("textPath", new org.json.JSONArray()); break;
-                    case 3: hooks.getJSONObject("poll.accessibilitySet").put("enabled", false); break;
+                    case 3: hooks.getJSONObject(structured ? "message.textConversion" : "poll.accessibilitySet")
+                            .put("enabled", false); break;
                     case 4: answer.put("positionArgument", answer.getInt("holderArgument")); break;
                     case 5: answer.put("textBindingClass", ""); break;
                     case 6: answer.put("imageBindingClass", answer.getString("textBindingClass")); break;
                     case 7: hooks.getJSONObject("poll.bind").remove("optionsPath"); break;
                     case 8: answer.getJSONObject("target").put("static", true); break;
-                    case 9: hooks.getJSONObject("poll.textSet").put("contentArgument", 1); break;
+                    case 9:
+                        if (structured) question.put("textSource", "raw");
+                        else hooks.getJSONObject("poll.textSet").put("contentArgument", 1);
+                        break;
                     case 10: hooks.getJSONObject("poll.bind").put("hostPath",
                             new org.json.JSONArray().put(123)); break;
                     case 11: answer.put("positionArgument", -1); break;

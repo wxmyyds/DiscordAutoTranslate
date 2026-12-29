@@ -12,9 +12,10 @@ final class PollIconTouch implements View.OnTouchListener {
     private static final java.util.Map<TextView, PollIconTouch> ATTACHED = new java.util.WeakHashMap<>();
     private ClickableSpan pressed;
 
-    static void attach(TextView view, Spanned text) {
+    static void attach(TextView view) {
         detach(view);
-        if (text.getSpans(0, text.length(), InlineIconSpan.class).length == 0) return;
+        if (!(view.getText() instanceof Spanned text)
+                || text.getSpans(0, text.length(), InlineIconSpan.class).length == 0) return;
         PollIconTouch listener = new PollIconTouch();
         synchronized (ATTACHED) { ATTACHED.put(view, listener); }
         view.setOnTouchListener(listener);

@@ -176,22 +176,22 @@ public class OlderPollBindingTest {
         return Arrays.asList(holder, position);
     }
     private PollBinding question(PollViewHolder holder, PollMessageAccessory accessory) throws Exception {
-        return PollBinding.question(holder, rootArgs(accessory), questionSpec);
+        return PollBinding.question(holder, rootArgs(accessory), questionSpec, false);
     }
     private PollBinding answer(PollAnswerAdapter adapter, AnswerHolder holder, Object position)
             throws Exception {
-        return PollBinding.answer(adapter, answerArgs(holder, position), answerSpec);
+        return PollBinding.answer(adapter, answerArgs(holder, position), answerSpec, false);
     }
     private static String key(String row, String slot, String text) {
         return HookBridge.get().pollStateKey(row, slot,
                 new ContentNodesTest.PrimitiveStructurableText(text));
     }
     private static String key(PollBinding binding) {
-        return key(binding.messageId, binding.slot, binding.text);
+        return key(binding.messageId, binding.slot, (String) binding.text);
     }
     private String optionKey(Object option) throws Exception {
         return key(ROW, PollBinding.optionSlot(option, ROW, answerSpec),
-                PollBinding.optionText(option, answerSpec));
+                (String) PollBinding.readText(option, answerSpec, false));
     }
 
     @Test
@@ -224,7 +224,7 @@ public class OlderPollBindingTest {
         PollRecyclerViewBinding views = (PollRecyclerViewBinding) inheritedBinding;
         List<Object> args = rootArgs(accessory);
         Object[] callbacks = {args.get(1), args.get(2), args.get(3)};
-        PollBinding binding = PollBinding.question(holder, args, questionSpec);
+        PollBinding binding = PollBinding.question(holder, args, questionSpec, false);
         assertEquals(ROW, PollBinding.questionRow(args, questionSpec));
         assertSame(raw, binding.text);
         assertEquals("question", binding.slot);
@@ -427,7 +427,7 @@ public class OlderPollBindingTest {
             assertTrue(question.matches(question.receiver, raw, false));
             assertFalse(question.matches(question.receiver, "Question", false));
             PollAnswerAccessory item = new PollAnswerAccessory(ROW, "a", raw);
-            assertSame(raw, PollBinding.optionText(item, answerSpec));
+            assertSame(raw, PollBinding.readText(item, answerSpec, false));
             assertEquals("answer:a", PollBinding.optionSlot(item, ROW, answerSpec));
             for (Object views : Arrays.asList(new PollTextAndImageAnswerViewBinding(),
                     new PollImageOnlyAnswerViewBinding())) {
@@ -458,14 +458,14 @@ public class OlderPollBindingTest {
             assertThrows(IllegalStateException.class, () -> PollBinding.options(rootArgs(root), questionSpec));
         }
         assertThrows(IllegalStateException.class, () -> PollBinding.question(new PollViewHolder(),
-                Collections.emptyList(), questionSpec));
+                Collections.emptyList(), questionSpec, false));
         assertThrows(IllegalStateException.class, () -> PollBinding.questionRow(Collections.emptyList(), questionSpec));
         assertThrows(IllegalStateException.class, () -> PollBinding.options(Collections.emptyList(), questionSpec));
-        assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter, Collections.emptyList(), answerSpec));
+        assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter, Collections.emptyList(), answerSpec, false));
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                Collections.singletonList(holder), answerSpec));
+                Collections.singletonList(holder), answerSpec, false));
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                Arrays.asList(0, holder), answerSpec));
+                Arrays.asList(0, holder), answerSpec, false));
     }
 
     @Test
@@ -486,7 +486,7 @@ public class OlderPollBindingTest {
             PollAnswerAccessory badText = new PollAnswerAccessory(ROW, "a", invalid);
             assertThrows(IllegalStateException.class, () -> answer(
                     new PollAnswerAdapter(Collections.singletonList(badText)), holder, 0));
-            assertThrows(IllegalStateException.class, () -> PollBinding.optionText(badText, answerSpec));
+            assertThrows(IllegalStateException.class, () -> PollBinding.readText(badText, answerSpec, false));
         }
         for (Object invalidId : Arrays.asList(null, "", "a\u0000b")) {
             PollAnswerAccessory item = new PollAnswerAccessory(ROW, invalidId, "label");
@@ -503,7 +503,7 @@ public class OlderPollBindingTest {
         GetterOnly wrongShape = new GetterOnly();
         PollViewHolder holder = new PollViewHolder();
         assertThrows(IllegalStateException.class, () -> PollBinding.question(holder,
-                rootArgs(wrongShape), questionSpec));
+                rootArgs(wrongShape), questionSpec, false));
         assertThrows(IllegalStateException.class, () -> PollBinding.options(rootArgs(wrongShape), questionSpec));
         PollMessageAccessory accessory = new PollMessageAccessory(ROW, "question", Collections.emptyList());
         accessory.data = wrongShape;
@@ -513,7 +513,7 @@ public class OlderPollBindingTest {
         assertThrows(IllegalStateException.class, () -> question(holder, accessory));
         ((PollData) accessory.data).question = new PollMedia("question");
         assertThrows(IllegalStateException.class, () -> PollBinding.question(wrongShape,
-                rootArgs(accessory), questionSpec));
+                rootArgs(accessory), questionSpec, false));
         holder.pollView = wrongShape;
         assertThrows(IllegalStateException.class, () -> question(holder, accessory));
         holder.pollView = new PollPresenter();
@@ -531,21 +531,21 @@ public class OlderPollBindingTest {
         PollAnswerAccessory item = new PollAnswerAccessory(ROW, "a", "label");
         PollAnswerAdapter adapter = new PollAnswerAdapter(Collections.singletonList(item));
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(wrongShape,
-                answerArgs(holder, 0), answerSpec));
+                answerArgs(holder, 0), answerSpec, false));
         assertThrows(IllegalStateException.class, () -> answer(
                 new PollAnswerAdapter(Collections.singletonList(wrongShape)), holder, 0));
         assertThrows(IllegalStateException.class, () -> PollBinding.optionSlot(wrongShape, ROW, answerSpec));
         item.answer = wrongShape;
         assertThrows(IllegalStateException.class, () -> answer(adapter, holder, 0));
         assertThrows(IllegalStateException.class, () -> PollBinding.optionSlot(item, ROW, answerSpec));
-        assertThrows(IllegalStateException.class, () -> PollBinding.optionText(item, answerSpec));
+        assertThrows(IllegalStateException.class, () -> PollBinding.readText(item, answerSpec, false));
         item.answer = new PollAnswer("a", "label");
         ((PollAnswer) item.answer).pollMedia = wrongShape;
         assertThrows(IllegalStateException.class, () -> answer(adapter, holder, 0));
-        assertThrows(IllegalStateException.class, () -> PollBinding.optionText(item, answerSpec));
+        assertThrows(IllegalStateException.class, () -> PollBinding.readText(item, answerSpec, false));
         ((PollAnswer) item.answer).pollMedia = new PollMedia("label");
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                answerArgs(wrongShape, 0), answerSpec));
+                answerArgs(wrongShape, 0), answerSpec, false));
         for (Object binding : Arrays.asList(null, new UnknownBinding(), new DerivedTextBinding())) {
             AnswerHolder unknown = new AnswerHolder(binding);
             assertThrows(IllegalStateException.class, () -> answer(adapter, unknown, 0));
@@ -558,8 +558,8 @@ public class OlderPollBindingTest {
         JSONObject missingImage = new JSONObject(answerSpec.toString())
                 .put("imageBindingClass", MissingImageBinding.class.getName());
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                answerArgs(new AnswerHolder(new MissingLabelBinding()), 0), missingLabel));
+                answerArgs(new AnswerHolder(new MissingLabelBinding()), 0), missingLabel, false));
         assertThrows(IllegalStateException.class, () -> PollBinding.answer(adapter,
-                answerArgs(new AnswerHolder(new MissingImageBinding()), 0), missingImage));
+                answerArgs(new AnswerHolder(new MissingImageBinding()), 0), missingImage, false));
     }
 }

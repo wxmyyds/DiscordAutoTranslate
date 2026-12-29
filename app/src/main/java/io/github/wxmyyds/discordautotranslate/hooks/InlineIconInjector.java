@@ -20,15 +20,8 @@ import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
  * <p>注入点由版本配置中的 {@code message.textConversion} 选择；该 Hook 收到宿主生成的
  * 最终 {@code SpannableStringBuilder}，在同一对象末尾追加图标。</p>
  *
- * <h3>注入范围（需求：只处理正常消息正文的可翻译文本）</h3>
- * <ol>
- *   <li>必须有渲染宿主：正文渲染入口与 Embed 绑定（{@code EmbedHooks}）会在调用链内设置
- *       {@link #CURRENT_HOST}；回复引用不设置宿主，因此不注入。</li>
- *   <li>必须有可翻译文本：{@code TextExtractor} 的 {@code textNodeCount > 0}。
- *       纯图片、纯表情、纯提及消息的文本节点数为 0，不注入。</li>
- *   <li>Embed 每卡片只挂一个图标：只有当前卡片绑定作用域
- *       指定的主段（富 Embed 的描述/标题/首字段）允许注入。</li>
- * </ol>
+ * <p>正文需包含可翻译文字，回复预览不注入。卡片只有主段能显示整卡状态，
+ * 即使题目本身只有代码，仍能切换或重试已翻译的选项。</p>
  *
  * <h3>宿主 View 的传递</h3>
  * <p>文本转换方法是静态的，拿不到渲染它的 View；旋转动画需要宿主驱动重绘。
@@ -40,7 +33,7 @@ public final class InlineIconInjector {
     /**
      * 当前正文渲染宿主。
      *
-     * <p>仅在正文或 Embed 渲染调用链的同步范围内有效；为 {@code null} 表示本次转换来自回复引用
+     * <p>仅在正文或卡片渲染调用链的同步范围内有效；为 {@code null} 表示本次转换来自回复引用
      * 或其他不应注入行内图标的无宿主路径。</p>
      */
     private static final ThreadLocal<HostScope> CURRENT_HOST = new ThreadLocal<>();
@@ -89,11 +82,10 @@ public final class InlineIconInjector {
 
         @Override
         public void close() {
-            if (view != null) InlineIconSpan.finishBinding(view);
-            if (previous == null) {
-                CURRENT_HOST.remove();
-            } else {
-                CURRENT_HOST.set(previous);
+            try {
+                if (view != null) InlineIconSpan.finishBinding(view);
+            } finally {
+                if (previous == null) CURRENT_HOST.remove(); else CURRENT_HOST.set(previous);
             }
         }
     }
@@ -121,7 +113,7 @@ public final class InlineIconInjector {
         return scope;
     }
 
-    /** Embed conversion identity belongs to this captured binding, even when models share instances. */
+    /** Card conversion identity belongs to this captured binding, even when models share instances. */
     static HostScope enterCardHost(@Nullable View host, @Nullable String primary,
                                    java.util.List<?> contents, java.util.List<String> keys) {
         if (contents.size() != keys.size()) throw new IllegalArgumentException("Invalid card binding");
@@ -134,6 +126,16 @@ public final class InlineIconInjector {
     @Nullable
     static HostScope currentHost() {
         return CURRENT_HOST.get();
+    }
+
+    /** Only the active control segment represents the card, not its own text count or status. */
+    static StateStore.Status iconStatus(String key, @Nullable TextExtractor.Result extracted,
+                                        @Nullable StateStore.Entry entry, @Nullable CardState.Card card) {
+        if (extracted == null) return StateStore.Status.IDLE;
+        if (HookBridge.isCardKey(key)) {
+            return card != null && key.equals(card.titleKey) ? card.status() : StateStore.Status.IDLE;
+        }
+        return entry != null && extracted.textNodeCount > 0 ? entry.status : StateStore.Status.IDLE;
     }
 
     /**
@@ -173,27 +175,10 @@ public final class InlineIconInjector {
                 return rendered;
             }
             StateStore.Entry entry = StateStore.get().peek(messageId);
-            CardState.Card card = HookBridge.isCardKey(messageId)
-                    ? CardState.forKey(messageId) : null;
-            if (HookBridge.isCardKey(messageId)
-                    && (card == null || !messageId.equals(card.titleKey))) return rendered;
-            if (card == null && entry == null) {
-                ProjectLog.warnOnce("icon.noState", "icon injection skipped: no translation state exists");
-                return rendered;
-            }
-            StateStore.Status status = card == null ? entry.status : card.status();
+            CardState.Card card = CardState.forKey(messageId);
+            StateStore.Status status = iconStatus(messageId, extracted, entry, card);
+            if (status == StateStore.Status.IDLE) return rendered;
             boolean showingOriginal = card == null ? entry.showingOriginal : card.showingOriginal();
-            // 未翻译（IDLE）不显示图标：既符合「待翻译不显示」的要求，
-            // 也使非英文消息、纯表情消息自然不出图标。
-            if (status == StateStore.Status.IDLE) {
-                ProjectLog.infoOnce("icon.idle", "icon injection skipped: translation state is IDLE");
-                return rendered;
-            }
-            // 需求：纯图片 / 纯表情等无可翻译正文的消息不注入。
-            if (extracted == null || extracted.textNodeCount == 0) {
-                ProjectLog.infoOnce("icon.noTextNodes", "icon injection skipped: no extractable text nodes");
-                return rendered;
-            }
 
             SpannableStringBuilder ssb = (SpannableStringBuilder) rendered;
             if (ssb.length() == 0 || hasIcon(ssb)) {

@@ -151,6 +151,7 @@ final class Discord340013 extends DiscordVersion {
                         "kotlin.jvm.functions.Function8"),
                 new JSONObject()
                         .put("enabled", true)
+                        .put("textSource", "raw")
                         .put("accessoryArgument", 0)
                         .put("optionsPath", list("answers"))
                         .put("messageIdPath", list("messageId"))

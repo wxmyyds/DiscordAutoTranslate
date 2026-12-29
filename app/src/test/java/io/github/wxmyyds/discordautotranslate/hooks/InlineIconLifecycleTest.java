@@ -360,7 +360,7 @@ public class InlineIconLifecycleTest {
         FakeTextView host = host();
         show(host, icon(StateStore.Status.TRANSLATING));
         Runnable staleFrame = host.frames.get(0);
-        PollIconTouch.attach(host, (Spanned) host.text);
+        PollIconTouch.attach(host);
         assertNotNull(host.touchListener);
         NativeBinding nativeBinding = new NativeBinding();
         nativeBinding.fail = true;
@@ -467,17 +467,31 @@ public class InlineIconLifecycleTest {
     @Test public void pollTouchIsRemovedOnNoIconRebindAndStandaloneTeardown() {
         FakeTextView host = host();
         Spanned withIcon = new IconText("poll \uFFFC", icon(StateStore.Status.TRANSLATED));
-        PollIconTouch.attach(host, withIcon);
+        host.text = withIcon;
+        PollIconTouch.attach(host);
+        assertEquals(1, host.touchInstalls);
         View.OnTouchListener old = host.touchListener;
         assertNotNull(old);
         assertTrue(PollIconTouch.hasAttachments());
         assertFalse("Suspended callbacks must reject before reading an event", old.onTouch(host, null));
-        PollIconTouch.attach(host, new IconText("native poll"));
+        host.text = new IconText("native poll");
+        PollIconTouch.attach(host);
+        assertEquals(1, host.touchInstalls);
         assertNull(host.touchListener);
         assertFalse(PollIconTouch.hasAttachments());
 
-        PollIconTouch.attach(host, withIcon);
+        host.text = withIcon;
+        PollIconTouch.attach(host);
+        assertEquals(2, host.touchInstalls);
         assertNotNull(host.touchListener);
+        host.text = "plain question";
+        PollIconTouch.attach(host);
+        assertNull(host.touchListener);
+        assertFalse(PollIconTouch.hasAttachments());
+
+        host.text = withIcon;
+        PollIconTouch.attach(host);
+        assertEquals(3, host.touchInstalls);
         assertTrue(InlineIconSpan.resetAll(0L));
         assertNull(host.touchListener);
         assertFalse(PollIconTouch.hasAttachments());
@@ -697,6 +711,7 @@ public class InlineIconLifecycleTest {
         final List<Runnable> removedCallbacks = new ArrayList<>();
         final List<View.OnAttachStateChangeListener> attachListeners = new ArrayList<>();
         View.OnTouchListener touchListener;
+        int touchInstalls;
 
         FakeTextView() { super(null); }
         @Override public CharSequence getText() { return text; }
@@ -714,6 +729,7 @@ public class InlineIconLifecycleTest {
             attachListeners.remove(listener);
         }
         @Override public void setOnTouchListener(View.OnTouchListener listener) {
+            if (listener != null) touchInstalls++;
             touchListener = listener;
         }
         void reattach(List<View.OnAttachStateChangeListener> staleListeners) {
