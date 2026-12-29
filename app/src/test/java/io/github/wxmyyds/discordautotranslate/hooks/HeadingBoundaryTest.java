@@ -113,7 +113,7 @@ public class HeadingBoundaryTest {
         ContentTree tree = tree(shared, shared);
         assertEquals("Same\nSame", extract(tree));
         assertEquals(1, breaks(tree));
-        assertNotSame(tree.events.get(0).containers.get(0), tree.events.get(1).containers.get(0));
+        assertNotSame(tree.root.children.get(0), tree.root.children.get(1));
         List<Object> out = ContentNodes.replaceChecked(tree, "第一\n第二");
         assertEquals("第一", content(((HeadingContentNode) out.get(0)).getContent().get(0)));
         assertEquals("第二", content(((HeadingContentNode) out.get(1)).getContent().get(0)));

@@ -206,9 +206,7 @@ final class RowRefresher {
                 reportRowRefreshFailure("invalidRowPosition");
                 return false;
             }
-            boolean bindCacheCleared = invalidateMessageContentBindCache(contentHolder);
-            ProjectLog.info("row refresh content bind cache cleared=" + bindCacheCleared
-                    + " holderClass=" + contentHolder.getClass().getName());
+            invalidateMessageContentBindCache(contentHolder);
             // Notify both the nested content adapter and the outer row adapter. In the
             // minified host, adapter notifications are exposed through the adapter's
             // observable rather than a reflectable notifyItemChanged method.
@@ -223,21 +221,12 @@ final class RowRefresher {
             if (contentPosition >= 0 && !contentNotified) {
                 reportRowRefreshFailure("notifyContentItemChanged");
             }
-            boolean rowNotified = notifyAdapterItemChanged(rowAdapter, notifyPosition);
-            if (!rowNotified) {
+            if (!notifyAdapterItemChanged(rowAdapter, notifyPosition)) {
                 reportRowRefreshFailure("notifyRowItemChanged");
                 return false;
             }
-            ProjectLog.info("row refresh adapters notified content=" + contentNotified
-                    + " row=" + rowNotified);
-            boolean contentUpdatesConsumed = contentNotified
-                    && consumeRecyclerPendingUpdates(contentRecycler);
-            boolean rowUpdatesConsumed = consumeRecyclerPendingUpdates(rowRecycler);
-            ProjectLog.info("row refresh RecyclerView updates consumed content="
-                    + contentUpdatesConsumed + " outer=" + rowUpdatesConsumed);
-            ProjectLog.infoOnce("rowRefresh.outerAdapterNotified",
-                    "outer chat adapter notified; recyclerClass="
-                            + rowRecycler.getClass().getName());
+            if (contentNotified) consumeRecyclerPendingUpdates(contentRecycler);
+            consumeRecyclerPendingUpdates(rowRecycler);
             requestLayoutChain(messageRow);
             return true;
         } catch (Throwable t) {
@@ -400,12 +389,12 @@ final class RowRefresher {
         }
         return null;
     }
-    private static boolean consumeRecyclerPendingUpdates(
+    private static void consumeRecyclerPendingUpdates(
             @Nullable android.view.ViewParent recycler) {
         String recyclerClass = configuredType("RecyclerView");
         if (recycler == null || recyclerClass == null
                 || !Reflect.isInstanceOfName(recycler, recyclerClass)) {
-            return false;
+            return;
         }
         try {
             String suppressedField = configuredField("RecyclerView", "layoutSuppressed");
@@ -418,22 +407,16 @@ final class RowRefresher {
                     || !(interceptDepth instanceof Integer)
                     || ((Integer) interceptDepth) != 0
                     || !Boolean.FALSE.equals(computing)) {
-                ProjectLog.info("RecyclerView pending updates deferred"
-                        + " suppressed=" + suppressed + " interceptDepth=" + interceptDepth
-                        + " computing=" + computing);
-                return false;
+                return;
             }
             Method consumeUpdates = recyclerAccessor(recycler, "consumePendingUpdates");
             if (consumeUpdates == null) {
-                ProjectLog.info("RecyclerView consume pending updates target missing");
-                return false;
+                reportRowRefreshFailure("consumePendingUpdates");
+                return;
             }
             consumeUpdates.invoke(recycler);
-            return true;
         } catch (Throwable t) {
-            ProjectLog.info("RecyclerView consume pending updates failed error="
-                    + t.getClass().getSimpleName());
-            return false;
+            ProjectLog.warnOnce("rowRefresh.consume.failed", "RecyclerView consume pending updates failed");
         }
     }
 

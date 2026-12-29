@@ -30,19 +30,6 @@ public final class MessageHooks {
 
     private static final ThreadLocal<ReplyBinding> REPLY_CONVERSION = new ThreadLocal<>();
 
-    /** Host class/method names only; no arguments or message contents. */
-    private static String discordCallers() {
-        StringBuilder callers = new StringBuilder();
-        for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
-            String className = frame.getClassName();
-            if (!className.startsWith("com.discord.")) continue;
-            if (callers.length() > 0) callers.append(" <- ");
-            callers.append(className).append('#').append(frame.getMethodName());
-            if (callers.length() >= 700) break;
-        }
-        return callers.length() == 0 ? "none" : callers.toString();
-    }
-
     private MessageHooks() {
     }
 
@@ -146,11 +133,7 @@ public final class MessageHooks {
         }
         String messageId = Reflect.callString(model, idGetter);
         Object content = Reflect.call(Reflect.findMethodExact(model.getClass(), contentGetter, 0), model);
-        boolean validMessageId = messageId != null && HookBridge.looksLikeSnowflake(messageId);
-        ProjectLog.infoOnce("message.bind", "message.bind invoked idValid="
-                + validMessageId + " contentClass="
-                + (content == null ? "null" : content.getClass().getName()));
-        if (!validMessageId) {
+        if (messageId == null || !HookBridge.looksLikeSnowflake(messageId)) {
             return;
         }
         HookBridge.get().forgetMessageLocation(messageId);
@@ -177,16 +160,10 @@ public final class MessageHooks {
         if (referenced == null) {
             return;
         }
-        boolean validMessageId = HookBridge.looksLikeSnowflake(referenced.messageId);
-        if (validMessageId) {
+        if (HookBridge.looksLikeSnowflake(referenced.messageId)) {
             HookBridge.get().rememberContent(referenced.messageId, referenced.systemContent);
             HookBridge.get().rememberContent(referenced.messageId, referenced.messageContent);
         }
-        ProjectLog.infoOnce("message.bind.replyMapping." + validMessageId + "."
-                        + (referenced.systemContent != null) + "." + (referenced.messageContent != null),
-                "message.bind referenced preview identity idValid=" + validMessageId
-                        + " systemContentPresent=" + (referenced.systemContent != null)
-                        + " messageContentPresent=" + (referenced.messageContent != null));
     }
 
     /** After Discord has bound the preview, register it on the shared translation/render path. */
@@ -288,11 +265,6 @@ public final class MessageHooks {
                                 String messageId = configuredId instanceof String
                                         && HookBridge.looksLikeSnowflake((String) configuredId)
                                         ? (String) configuredId : null;
-                                ProjectLog.infoOnce("message.render", "message.render invoked host="
-                                        + (view != null) + " idResolved=" + (messageId != null)
-                                        + " idSource=" + identitySource
-                                        + " contentClass="
-                                        + (content == null ? "null" : content.getClass().getName()));
                                 if (messageId != null) {
                                     HookBridge.get().bindView(view, messageId);
                                     RerenderRegistry.register(messageId, view,
@@ -353,20 +325,12 @@ public final class MessageHooks {
                         Object configuredId = safeArg(chain, messageIdArgument);
                         boolean replyConversion = reply != null && reply.ownsSource(source);
                         boolean replyBody = reply != null && reply.translatesConversion(source, configuredId);
-                        String resolvedMessageId = replyConversion
+                        String messageId = replyConversion
                                 ? reply.matchesConversion(source, configuredId) ? reply.messageId : null
                                 : HookBridge.get().resolveMessageId(source);
-                        ProjectLog.infoOnce("message.textConversion.idResolved." + (resolvedMessageId != null),
-                                "message.textConversion identity resolved=" + (resolvedMessageId != null)
-                                        + " sourceClass="
-                                        + (source == null ? "null" : source.getClass().getName()));
-                        ProjectLog.infoOnce("message.textConversion.callers",
-                                "message.textConversion Discord callers="
-                                        + discordCallers());
                         boolean replyTranslationApplied = false;
                         TextExtractor.Result extracted = null;
                         try {
-                            String messageId = resolvedMessageId;
                             if (messageId != null) {
                                 // 内容身份映射由显式绑定/渲染入口建立；此处只读取并应用已有状态。
                                 HookBridge.get().rememberContent(messageId, source);
@@ -384,15 +348,9 @@ public final class MessageHooks {
                                     Object replacement = StructurableTextFactory.forPlannedTranslation(
                                             original, translated, extracted);
                                     if (replacement != null) {
-                                        ProjectLog.info("message translation replacement applied"
-                                                + " route=" + (replyConversion ? "reply-canonical" : "body")
-                                                + " sourceClass=" + original.getClass().getName()
-                                                + " replacementClass=" + replacement.getClass().getName());
                                         renderArgs[contentArgument] = replacement;
                                         replyTranslationApplied = replyConversion;
                                     } else {
-                                        ProjectLog.info("message translation replacement rejected"
-                                                + " sourceClass=" + source.getClass().getName());
                                         HookBridge.get().onTranslationRenderRejected(
                                                 messageId, translated);
                                     }

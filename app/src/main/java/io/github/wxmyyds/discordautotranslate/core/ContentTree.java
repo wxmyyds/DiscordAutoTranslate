@@ -81,16 +81,13 @@ public final class ContentTree {
         public final Node node;
         /** Text needs an exact span (format/link or native same-line split), not a font style. */
         public final boolean styled;
-        /** Captured semantic container occurrences, root to leaf; no rereading host members. */
-        public final List<Node> containers;
         /** Exact heading occurrence transition not already separated by captured source LF. */
         public final boolean headingBreakBefore;
         /** Content-free anchor for a retained opaque/code leaf; null for text/break/URL/emoji. */
         public final String retainedMarker;
-        private Event(EventKind kind, Node node, boolean styled, List<Node> containers,
-                      boolean headingBreakBefore, String retainedMarker) {
+        private Event(EventKind kind, Node node, boolean styled, boolean headingBreakBefore,
+                      String retainedMarker) {
             this.kind = kind; this.node = node; this.styled = styled;
-            this.containers = Collections.unmodifiableList(new ArrayList<>(containers));
             this.headingBreakBefore = headingBreakBefore;
             this.retainedMarker = retainedMarker;
         }
@@ -102,7 +99,7 @@ public final class ContentTree {
     private ContentTree(Node root) {
         this.root = root;
         Emitter emitter = new Emitter();
-        emitter.emit(root, false, new ArrayList<>());
+        emitter.emit(root, false, null);
         events = Collections.unmodifiableList(emitter.output);
         int count = 0;
         for (Event event : events) if (event.kind == EventKind.NODE) count += event.node.segmentCount;
@@ -206,30 +203,28 @@ public final class ContentTree {
         /** Last emitted alignment token is plain text with no following captured LF. */
         boolean plainTextTail;
 
-        void emit(Node node, boolean styled, List<Node> containers) {
+        // Only the innermost heading occurrence affects separation. Siblings inherit their parent's heading.
+        void emit(Node node, boolean styled, @Nullable Node heading) {
             if (node.kind == Kind.SEQUENCE) {
-                for (Node child : node.children) emit(child, styled, containers);
+                for (Node child : node.children) emit(child, styled, heading);
             } else if (node.kind == Kind.CONTAINER) {
                 boolean nextStyle = styled || TextExtractor.isMarkedTextContainer(node.semantic);
-                containers.add(node);
-                for (Node child : node.children) emit(child, nextStyle, containers);
-                containers.remove(containers.size() - 1);
+                Node nextHeading = "HeadingContentNode".equals(node.semantic) ? node : heading;
+                for (Node child : node.children) emit(child, nextStyle, nextHeading);
             } else if (node.kind == Kind.LIST) {
-                add(EventKind.LIST_START, node, styled, containers);
-                containers.add(node);
+                add(EventKind.LIST_START, node, styled, heading);
                 for (Node item : node.children) {
-                    add(EventKind.ITEM_START, item, styled, containers);
-                    emit(item, styled, containers);
-                    add(EventKind.ITEM_END, item, styled, containers);
+                    add(EventKind.ITEM_START, item, styled, heading);
+                    emit(item, styled, heading);
+                    add(EventKind.ITEM_END, item, styled, heading);
                 }
-                containers.remove(containers.size() - 1);
-                add(EventKind.LIST_END, node, styled, containers);
+                add(EventKind.LIST_END, node, styled, heading);
             } else if (node.original != null) {
-                add(EventKind.NODE, node, styled, containers);
+                add(EventKind.NODE, node, styled, heading);
             }
         }
 
-        void add(EventKind kind, Node node, boolean styled, List<Node> containers) {
+        void add(EventKind kind, Node node, boolean styled, @Nullable Node heading) {
             boolean headingBreak = false;
             if (kind == EventKind.ITEM_START || (kind == EventKind.NODE && node.kind == Kind.BREAK)) {
                 separated = true;
@@ -237,10 +232,6 @@ public final class ContentTree {
                 if (node.kind == Kind.TEXT && (node.text == null || BlankLines.isBlank(node.text))) {
                     if (node.text != null) separated |= hasLf(node.text, 0, node.text.length());
                 } else {
-                    Node heading = null;
-                    for (Node container : containers) {
-                        if ("HeadingContentNode".equals(container.semantic)) heading = container;
-                    }
                     boolean leadingLf = node.kind == Kind.TEXT
                             && hasLf(node.text, 0, node.leadingEnd);
                     headingBreak = hasContent && heading != previousHeading
@@ -278,7 +269,7 @@ public final class ContentTree {
                 // list emits no request text and must not hide an adjacent plain text occurrence.
                 plainTextTail = false;
             }
-            output.add(new Event(kind, node, marked, containers, headingBreak, marker));
+            output.add(new Event(kind, node, marked, headingBreak, marker));
         }
 
         private static boolean hasLf(String text, int start, int end) {

@@ -32,7 +32,7 @@
     <string name="hint_translation_off">No new translations. Existing translations can still be toggled.</string>
     <string name="hint_logging_on">Save to record settings-page logcat logs; sync and restart to record Discord project logs.</string>
     <string name="hint_logging_off">Save to stop settings-page project logs; sync and restart to stop Discord project logs. Existing logs are not deleted.</string>
-    <string name="hint_logging_privacy">Enabled logs include raw non-2xx upstream HTTP errors, which may contain sensitive information. Check before sharing.</string>
+    <string name="hint_logging_privacy">Project logs omit request and response bodies. Test results may contain sensitive information. Check before sharing.</string>
     <string name="hint_streaming_on">Receive responses via SSE. Translations appear after complete validation.</string>
     <string name="hint_streaming_off">Receive complete responses as non-streaming JSON.</string>
     <string name="hint_streaming_protocol">Select a valid protocol that supports streaming.</string>

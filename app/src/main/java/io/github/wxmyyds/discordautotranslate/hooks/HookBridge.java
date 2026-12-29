@@ -416,9 +416,6 @@ public final class HookBridge {
 
     private void produceTranslation(String messageId, Object structurableText) {
         TextExtractor.Result ex = TextExtractor.extract(structurableText);
-        String nodeTypes = TextExtractor.typeSummary(structurableText, ex);
-        ProjectLog.infoOnce("translation.nodeTypes." + nodeTypes,
-                "translation content node types=" + nodeTypes);
         if (ex == null || ex.text.trim().isEmpty()) {
             ProjectLog.warnOnce("translation.noText", "translation skipped: extracted text is empty"
                     + " structurableClass=" + structurableText.getClass().getName());
@@ -461,14 +458,10 @@ public final class HookBridge {
                 ex.text, ex.textNodeCount, cfg.targetLang);
         if (!v.shouldTranslate) {
             ProjectLog.infoOnce("translation.languageSkip." + v.reason.name(),
-                    "translation skipped by language detector"
-                    + " reason=" + v.reason.name() + " textNodes=" + ex.textNodeCount
-                    + " opaqueNodes=" + ex.opaqueNodeCount);
+                    "translation skipped by language detector reason=" + v.reason.name());
             return;
         }
 
-        ProjectLog.infoOnce("translation.started", "translation request started"
-                + " textNodes=" + ex.textNodeCount + " segments=" + ex.segmentCount);
         TranslationTaskId task = StateStore.get().begin(entry);
         if (task == null) return;
         refreshTranslation(messageId);
@@ -485,8 +478,6 @@ public final class HookBridge {
     /** Complete task ownership is validated before every transition, including discarded results. */
     void onTranslateResult(TranslationTaskId task, boolean accepted,
                            @Nullable String translated, @Nullable Throwable error) {
-        ProjectLog.info("translation result received accepted=" + accepted
-                + " translatedPresent=" + (translated != null && !translated.isEmpty()));
         boolean admitted = accepted && translationAllowed(task.messageId, config);
         boolean success = admitted && error == null && translated != null && !translated.isEmpty();
         if (!StateStore.get().complete(task, admitted, translated,
@@ -516,7 +507,6 @@ public final class HookBridge {
         }
         TranslationCache.get().remove(entry.contentHash);
         if (StateStore.get().rejectRender(id, translated)) {
-            ProjectLog.info("translation render rejected: native structure reconstruction failed");
             refreshTranslation(id);
         }
     }
