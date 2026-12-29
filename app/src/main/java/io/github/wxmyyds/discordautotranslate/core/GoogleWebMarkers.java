@@ -7,12 +7,14 @@ import java.util.regex.Pattern;
 
 /** Request-local Google Web markup and the exact URL occurrences hidden from the provider. */
 final class GoogleWebMarkers {
+    // Google split <span id="7"> into <span> id="7"> before a link label.
+    // Keep the occurrence in both tag names so no attribute can spill into the translation.
     // Google dropped the closing italic tag on repeated numeric text before a URL.
     // Reserve the old tag, not the comparison variable in "0 < i < n".
     private static final TranslationMarkers.Syntax WEB = new TranslationMarkers.Syntax(
             Pattern.compile("<\\s*(?:/\\s*)?(?:(span(?=\\s+k))|span(?![A-Za-z_])"
                     + "|i(?=\\s*(?:i\\s*=|[/>])))", Pattern.CASE_INSENSITIVE),
-            "<span id=\"([1-9][0-9]*)\">|<span k=\"([1-9][0-9]*)\"></span>", id -> "</span>");
+            "<span([1-9][0-9]*)>|<span k=\"([1-9][0-9]*)\"></span>", id -> "</span" + id + ">");
     private static final Pattern PLAIN_TOKEN = Pattern.compile("\\S+");
     // Keep URL anchors outside the generated retained id space.
     private static final int URL_ID_BASE = 1_000_000;
@@ -30,7 +32,8 @@ final class GoogleWebMarkers {
                 if (span.id >= URL_ID_BASE) throw new TranslationException("保留节点编号与 URL 定位标记冲突");
                 appendAnchor(out, span.id);
             } else {
-                out.append("<span id=\"").append(span.id).append("\"> ").append(span.content).append(" </span>");
+                out.append("<span").append(span.id).append("> ").append(span.content)
+                        .append(" </span").append(span.id).append('>');
             }
             cursor = span.end;
         }

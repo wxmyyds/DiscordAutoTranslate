@@ -43,9 +43,9 @@ public class CookieStoreTest {
         CookieStore writer = new CookieStore(now::get);
         writer.attachFile(file);
 
-        URL url = new URL("https://translate.googleapis.com/translate_a/single");
+        URL url = new URL("https://translate.example.org/translate_a/t");
         writer.saveFromResponse(url, setCookies(
-                "NID=abc123; Domain=.googleapis.com; Path=/; Max-Age=3600; Secure",
+                "NID=abc123; Domain=.example.org; Path=/; Max-Age=3600; Secure",
                 "SID=session-only; Path=/translate_a"));
 
         assertEquals("NID=abc123; SID=session-only", writer.cookieHeader(url));
@@ -64,22 +64,22 @@ public class CookieStoreTest {
         CookieStore store = new CookieStore(now::get);
         store.attachFile(file);
 
-        URL origin = new URL("https://translate.googleapis.com/translate_a/single");
+        URL origin = new URL("https://translate.example.org/translate_a/t");
         store.saveFromResponse(origin, setCookies(
                 "HOST=1; Max-Age=60",
-                "DOM=2; Domain=.googleapis.com; Path=/; Max-Age=60; Secure",
+                "DOM=2; Domain=.example.org; Path=/; Max-Age=60; Secure",
                 "BAD_DOM=3; Domain=evil.com; Max-Age=60",
-                "TLD=4; Domain=.com; Max-Age=60",
+                "TLD=4; Domain=.org; Max-Age=60",
                 "CRLF=a\r\nb; Path=/; Max-Age=60"));
 
         assertEquals("HOST=1; DOM=2", store.cookieHeader(origin));
-        assertEquals("DOM=2", store.cookieHeader(new URL("https://other.googleapis.com/x")));
+        assertEquals("DOM=2", store.cookieHeader(new URL("https://other.example.org/x")));
         // Secure cookie must not be sent over plain HTTP; HOST default path is /translate_a.
-        assertEquals("HOST=1", store.cookieHeader(new URL("http://translate.googleapis.com/translate_a/single")));
+        assertEquals("HOST=1", store.cookieHeader(new URL("http://translate.example.org/translate_a/t")));
         assertNull(store.cookieHeader(new URL("https://evil.com/")));
         // /translate_other does not match HOST's /translate_a path, only DOM's / path.
-        assertEquals("DOM=2", store.cookieHeader(new URL("https://translate.googleapis.com/translate_other")));
-        assertNull(store.cookieHeader(new URL("http://translate.googleapis.com/translate_other")));
+        assertEquals("DOM=2", store.cookieHeader(new URL("https://translate.example.org/translate_other")));
+        assertNull(store.cookieHeader(new URL("http://translate.example.org/translate_other")));
 
         // Advance past Max-Age=60s and verify expiration & disk pruning.
         now.addAndGet(61_000L);
@@ -98,7 +98,7 @@ public class CookieStoreTest {
         CookieStore store = new CookieStore(now::get);
         store.attachFile(file);
 
-        URL url = new URL("https://translate.googleapis.com/translate_a/single");
+        URL url = new URL("https://translate.example.org/translate_a/t");
         store.saveFromResponse(url, setCookies("NID=old; Path=/; Max-Age=3600"));
         assertEquals("NID=old", store.cookieHeader(url));
 
@@ -130,13 +130,14 @@ public class CookieStoreTest {
         Map<String, String> sentHeaders = new LinkedHashMap<>();
         Map<String, List<String>> responseHeaders = new LinkedHashMap<>();
         responseHeaders.put("Set-Cookie", Collections.singletonList(
-                "NID=persisted; Domain=.googleapis.com; Path=/; Max-Age=3600; Secure"));
+                "NID=persisted; Domain=.google.com; Path=/; Max-Age=3600; Secure"));
 
         Http http = new Http(1000, url -> new FakeCookieConnection(url, responseHeaders, sentHeaders), store);
 
         // Request 1: receives Set-Cookie from response
         GoogleTranslate.WebRequest web1 = new GoogleTranslate.WebRequest("hi", "zh-CN");
-        http.postForm(Config.GOOGLE_WEB_ENDPOINT, web1.form, new Http.Headers(), new Http.Request(), web1.decoder);
+        http.get(Config.GOOGLE_WEB_ENDPOINT + "?" + web1.query, new Http.Headers(),
+                new Http.Request(), web1.decoder);
         assertFalse(sentHeaders.containsKey("Cookie"));
 
         // Request 2 (from a fresh CookieStore reloaded from disk): automatically sends persisted Cookie
@@ -146,14 +147,16 @@ public class CookieStoreTest {
         responseHeaders.clear();
         Http http2 = new Http(1000, url -> new FakeCookieConnection(url, responseHeaders, sentHeaders), reloaded);
         GoogleTranslate.WebRequest web2 = new GoogleTranslate.WebRequest("hi", "zh-CN");
-        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, web2.form, new Http.Headers(), new Http.Request(), web2.decoder);
+        http2.get(Config.GOOGLE_WEB_ENDPOINT + "?" + web2.query, new Http.Headers(),
+                new Http.Request(), web2.decoder);
         assertEquals("NID=persisted", sentHeaders.get("Cookie"));
 
         // Request 3: explicit Cookie header takes precedence
         sentHeaders.clear();
         Http.Headers explicit = new Http.Headers().add("Cookie", "CUSTOM=1");
         GoogleTranslate.WebRequest web3 = new GoogleTranslate.WebRequest("hi", "zh-CN");
-        http2.postForm(Config.GOOGLE_WEB_ENDPOINT, web3.form, explicit, new Http.Request(), web3.decoder);
+        http2.get(Config.GOOGLE_WEB_ENDPOINT + "?" + web3.query, explicit,
+                new Http.Request(), web3.decoder);
         assertEquals("CUSTOM=1", sentHeaders.get("Cookie"));
     }
 
@@ -181,7 +184,7 @@ public class CookieStoreTest {
         @Override public int getResponseCode() { return 200; }
         @Override public OutputStream getOutputStream() { return out; }
         @Override public InputStream getInputStream() {
-            return new ByteArrayInputStream("[[[\"你好\",\"hi\"]]]".getBytes(StandardCharsets.UTF_8));
+            return new ByteArrayInputStream("[[\"你好\",\"en\"]]".getBytes(StandardCharsets.UTF_8));
         }
         @Override public InputStream getErrorStream() { return getInputStream(); }
     }

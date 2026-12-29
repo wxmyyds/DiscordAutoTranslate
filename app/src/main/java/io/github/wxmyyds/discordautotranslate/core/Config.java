@@ -79,7 +79,7 @@ public final class Config {
     public static final String PROTOCOL_GOOGLE_API = "google-api";
 
     public static final String GOOGLE_WEB_ENDPOINT =
-            "https://translate.googleapis.com/translate_a/single";
+            "https://clients5.google.com/translate_a/t";
     public static final String GOOGLE_API_ENDPOINT =
             "https://translation.googleapis.com/language/translate/v2";
 
