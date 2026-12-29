@@ -14,7 +14,7 @@
   <a href="https://github.com/wxmyyds/DiscordAutoTranslate/releases/latest"><img alt="Downloads" src="https://img.shields.io/github/downloads/wxmyyds/DiscordAutoTranslate/total?style=flat-square" /></a>
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" />
   <img alt="LibXposed API 102" src="https://img.shields.io/badge/LibXposed-API%20102-5865F2?style=flat-square" />
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/wxmyyds/DiscordAutoTranslate?style=flat-square" /></a>
+  <a href="https://github.com/wxmyyds/DiscordAutoTranslate/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/wxmyyds/DiscordAutoTranslate?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -36,21 +36,22 @@
 - **Messages & rich embeds**: Translates message bodies and rich embeds, and re-processes edited messages. The icon shows loading, translated, original, and failed states; tap it to toggle original/translated text, or tap the error icon to retry manually.
 - **Reply previews**: Reuses the referenced message's existing translation and display state without sending extra requests.
 - **Poll cards**: A toggle button next to the poll title switches the whole card between original and translated text while options, images, and voting remain functional; image options translate accessibility descriptions only.
-- **Forum channels**: Post cards translate the title and visible body preview, with a top-right button toggling the card; in thread detail view, the title translates independently with a toggle button after it.
+- **Forum channels**: Post cards translate the title and visible body preview, with a top-right button toggling the card; the detail view translates only the title, without translating the opening message twice.
 - **Translation providers**: Supports model translation (OpenAI Compatible, OpenAI Responses, Anthropic Messages, with optional streaming) and traditional translation (Google Web Translate, Google Translate API).
-- **Translation scope**: Configure translate or do-not-translate rules per server and channel. Channel rules override server rules; unmatched items follow the default policy. Up to 256 rules each for servers and channels.
+- **Translation scope**: Configure translate or do-not-translate rules per server and channel. Channel rules override server rules; unmatched items follow the default policy.
 - **Formatting preserved**: Translations must match the original Markdown structure, links, emojis, mentions, and code nodes one-to-one. On mismatch, the replacement is rejected and the original text stays visible.
 
 ---
 
 ## Supported Discord Versions
 
-Only the Discord Android versions listed below are supported:
+The table lists Discord Android versions supported by the current source. Check the [release notes](https://github.com/wxmyyds/DiscordAutoTranslate/releases) for the version you install.
 
 | Discord Stable | `versionCode` | Supported Features | Download |
 | :---: | :---: | :--- | :---: |
 | **340.13** | `340013` | Messages, Replies, Embeds, Polls, Forums | [OneDrive](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQC_FsEpTW9pQYQTZZX4XrKJAUecfhaG98Q7V0cyTK1MIqg?e=QTqag5) |
 | **352.17** | `352017` | Messages, Replies, Embeds, Polls, Forums | [OneDrive](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQCbMILHoJWrQYp5eeZrkUTAAT85sbCHsOEhamnOonbWzCg?e=qh9gUL) |
+| **359.24** | `359024` | Messages, Replies, Embeds, Polls, Forums | [OneDrive](https://1drv.ms/u/c/8ccaf25c5b0de4fb/IQBjsobH6SdxQp9HJf9BMkEzAabtMUNNE0zCNjjlWDKcTs8) |
 
 Forum support matches the frontend bundles actually loaded (including verified OTA hot-update bundles). If Discord ships an unverified frontend bundle, forum features are skipped without affecting regular message translation.
 
@@ -58,13 +59,13 @@ Forum support matches the frontend bundles actually loaded (including verified O
 
 ## Translation Providers
 
-Settings groups providers into **Model Translation** and **Traditional Translation**. Switching groups keeps each group's configuration and API key separate.
+Switching between **Model Translation** and **Traditional Translation** preserves each group's settings. For model translation, enter the provider's base URL without appending an API path. The module does not switch providers on failure.
 
 | Group | Provider | Endpoint | API Key | Streaming | Notes |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| **Model** | OpenAI Compatible | Custom base URL (`+ /chat/completions`) | Required | Supported | OpenAI and compatible relays |
-| **Model** | OpenAI Responses | Custom base URL (`+ /responses`) | Required | Supported | OpenAI Responses API |
-| **Model** | Anthropic Messages | Custom base URL (`+ /messages`) | Required | Supported | Claude models |
+| **Model** | OpenAI Compatible | Custom base URL | Required | Supported | OpenAI-compatible services |
+| **Model** | OpenAI Responses | Custom base URL | Required | Supported | Responses protocol |
+| **Model** | Anthropic Messages | Custom base URL | Required | Supported | Messages protocol |
 | **Traditional** | Google Web Translate | Built-in fixed | No key | — | Auto source detection |
 | **Traditional** | Google Translate API | Built-in fixed | Required | — | Cloud Translation v2 |
 
@@ -82,7 +83,7 @@ Settings groups providers into **Model Translation** and **Traditional Translati
 
 1. **Install and enable**: Install the module APK, enable it in LSPosed, and check `com.discord` in its scope.
 2. **Configure a provider**: Open module settings, choose **Model Translation** (base URL, API key, and model) or **Traditional Translation** (such as keyless Google Web Translate), and select a target language (defaults to Simplified Chinese).
-3. **Test settings**: Use **Check settings**, **Test connection**, and **Test translation** at the bottom of the screen; test results can be long-pressed and copied.
+3. **Verify your settings**: **Check settings** validates the configuration offline. **Test connection** checks for a valid response from the provider. **Test translation** translates text you supply. You can run all three checks before saving.
 4. **Save and restart**: Save settings and confirm sync succeeded, then **force-stop and restart Discord**. You can also save before the module is active; settings sync automatically once LSPosed connects.
 
 <details>
@@ -102,9 +103,8 @@ Settings groups providers into **Model Translation** and **Traditional Translati
 
 <br/>
 
-- **Auto translate** (on by default), **Streaming** (on by default), and **Project logs** (off by default) take effect after you tap Save.
-- For troubleshooting, temporarily enable **Project logs**, save, and restart Discord to reproduce. Turning logs off does not delete existing records.
-- After updating the module, force-stop and restart Discord so forum scripts reload cleanly.
+- **Auto translate** and **Streaming** for model translation are on by default. **Project logs** are off by default. Save and sync any changes. Turning off logs does not delete existing records.
+- Force-stop and restart Discord after updating the module. Hot reload is unavailable once forum support has loaded.
 
 </details>
 
@@ -114,15 +114,15 @@ Settings groups providers into **Model Translation** and **Traditional Translati
 
 ### Privacy
 
-- Only translatable message text is sent to your configured provider. Code, mentions, and timestamps are sent as placeholders only; URLs and certain emoji anchors may still be sent with the request.
+- Text for translation is sent to the provider you select. Code, mentions, and timestamps recognized by Discord are represented by placeholders. Links, emojis, and unrecognized markup in plain text may still be sent.
 - API keys are stored locally and used only to send requests to the configured provider. Visited server or channel lists are never collected.
-- Diagnostic logging is off by default and does not actively record message bodies, translations, or keys. **Note**: raw non-2xx upstream HTTP error bodies appear in test results and enabled logs; check and redact before sharing.
+- Diagnostic logging is off by default. Current logs omit message bodies, translations, credentials, and provider error bodies. **Test results and logs from older versions may contain full error responses.** Remove sensitive information before sharing.
 
 ### Troubleshooting
 
-- **Nothing translates**: Verify the LSPosed scope includes Discord, the Discord version matches, and the auto-translate toggle and provider settings are valid. Very short text, pure links/code, or text already in the target language is skipped.
+- **Nothing translates**: Check that LSPosed includes Discord in scope, the Discord version is supported, auto-translate is on, and the current channel allows translation. Test the provider in settings. Short messages, links or code alone, and text that appears to be in the target language may be skipped.
 - **Error icon shown**: Check network connectivity, timeout settings, or provider availability; tap the error icon to retry manually.
-- **Reporting an issue**: Enable Project logs, save, and restart Discord to reproduce, then include the Discord version, module version, reproduction steps, and logs checked for sensitive information.
+- **Reporting an issue**: Include the Discord and module versions, steps to reproduce, and expected and actual behavior. Remove sensitive information from any logs or screenshots you share.
 
 ---
 
