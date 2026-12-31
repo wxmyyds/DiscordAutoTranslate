@@ -2,6 +2,7 @@ package io.github.wxmyyds.discordautotranslate.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -90,6 +91,22 @@ public class ProjectLogTest {
         assertEntry(4, Log.INFO, "google.web.rejected stage=markup fault=STYLE_OPEN");
         assertEntry(5, Log.INFO, "google.web.rejected stage=markup fault=STYLE_CLOSE");
         assertEntry(6, Log.INFO, "google.web.rejected stage=markup fault=PROTECTED_MARKER");
+    }
+
+    @Test
+    public void validationReportsOnlyMarkerCategoriesAndCounts() {
+        String source = "private <keep1/><x1>label</x1>";
+        Segments.plainTextViolation("私密译文", source);
+        assertTrue(entries.isEmpty());
+        ProjectLog.configure(snapshot(true));
+        assertNull(Segments.plainTextViolation(source, source));
+        Segments.plainTextViolation("私密译文", source);
+        Segments.plainTextViolation("<x1>私密</x1><keep1/>", source);
+        Segments.plainTextViolation("<keep1>私密", source);
+        assertEquals(3, entries.size());
+        assertEntry(0, Log.INFO, "translation.validation rejected reason=RETAINED_MARKER expected=1 actual=0");
+        assertEntry(1, Log.INFO, "translation.validation rejected reason=STYLE_POSITION expected=1 actual=1");
+        assertEntry(2, Log.INFO, "translation.validation rejected reason=SYNTAX fault=RETAINED_MARKER");
     }
 
     @Test

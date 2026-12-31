@@ -63,9 +63,18 @@ public final class Segments {
         try {
             TranslationMarkers expected = TranslationMarkers.parse(source);
             TranslationMarkers actual = TranslationMarkers.parse(translated);
-            if (!expected.retained.equals(actual.retained)) return "保留节点定位标记无效";
-            if (!expected.stylePositions.equals(actual.stylePositions)) return "样式标记无效";
+            if (!expected.retained.equals(actual.retained)) {
+                ProjectLog.info("translation.validation rejected reason=RETAINED_MARKER expected="
+                        + expected.retained.size() + " actual=" + actual.retained.size());
+                return "保留节点定位标记无效";
+            }
+            if (!expected.stylePositions.equals(actual.stylePositions)) {
+                ProjectLog.info("translation.validation rejected reason=STYLE_POSITION expected="
+                        + expected.stylePositions.size() + " actual=" + actual.stylePositions.size());
+                return "样式标记无效";
+            }
         } catch (TranslationMarkers.Invalid invalid) {
+            ProjectLog.info("translation.validation rejected reason=SYNTAX fault=" + invalid.fault.name());
             return invalid.getMessage();
         }
         String sourceWithoutKeep = TranslationMarkers.withoutMarkers(source);
