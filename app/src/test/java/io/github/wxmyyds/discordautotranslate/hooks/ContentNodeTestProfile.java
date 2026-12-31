@@ -13,7 +13,6 @@ import java.util.Set;
 final class ContentNodeTestProfile {
     private static final Set<String> SEMANTIC_TYPES = new HashSet<>(Arrays.asList(
             "TextContentNode", "InlineCodeContentNode", "CodeBlockContentNode",
-            "EmojiContentNode", "UnicodeEmojiContentNode", "CustomEmojiContentNode",
             "NewLineContentNode", "LineBreakContentNode", "ParagraphContentNode",
             "HeadingContentNode", "StrongContentNode", "EmphasisContentNode",
             "UserMentionContentNode", "UserOrRoleMentionContentNode",
@@ -35,8 +34,6 @@ final class ContentNodeTestProfile {
             JSONObject members = new JSONObject()
                     .put("getContent", "getContent")
                     .put("getItems", "getItems")
-                    .put("getEmojiAnchor", "getContent")
-                    .put("getAlt", "getAlt")
                     .put("getId", "getId");
             String json = new JSONObject()
                     .put("schemaVersion", 1)

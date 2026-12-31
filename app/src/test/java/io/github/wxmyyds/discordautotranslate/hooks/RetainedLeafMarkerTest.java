@@ -19,7 +19,7 @@ import org.junit.Test;
 /** Every opaque/code leaf follows the same occurrence anchor contract, including unknown types. */
 public class RetainedLeafMarkerTest {
     @Before public void setup() {
-        ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class, OpaqueNodeTranslationTest.class);
+        ContentNodeTestProfile.activate(ContentNodesTest.class, OpaqueNodeTranslationTest.class);
     }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
     private static List<Object> list(Object... nodes) { return new ArrayList<>(Arrays.asList(nodes)); }
@@ -187,14 +187,14 @@ public class RetainedLeafMarkerTest {
         assertFalse(extract(tree).contains("private-name"));
     }
 
-    @Test public void bareUrlAndEmojiKeepTheirAnchorTypeAlongsideRetainedMarkers() {
+    @Test public void onlyBareUrlUsesItsValueWhileTimestampAndEmojiShareRetainedNumbering() {
         String url = "https://example.invalid/id";
         LinkContentNode link = new LinkContentNode(list(text(url)), new Object());
-        CustomEmojiContentNode emoji = new CustomEmojiContentNode(42L, ":party:");
+        CustomEmojiContentNode emoji = new CustomEmojiContentNode(":party:");
         h5 timestamp = new h5();
         ContentTree tree = tree(text("A"), link, text("B"), timestamp, text("C"), emoji, text("D"));
-        assertEquals("A " + url + " B<keep1/>C :party: D", extract(tree));
-        List<Object> out = ContentNodes.replaceChecked(tree, "甲" + url + "乙<keep1/>丙:party:丁");
+        assertEquals("A " + url + " B<keep1/>C<keep2/>D", extract(tree));
+        List<Object> out = ContentNodes.replaceChecked(tree, "甲" + url + "乙<keep1/>丙<keep2/>丁");
         assertSame(link, out.get(1));
         assertSame(timestamp, out.get(3));
         assertSame(emoji, out.get(5));

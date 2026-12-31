@@ -31,13 +31,13 @@ import java.util.List;
  * &lt;:deepseek:1520140362390438120&gt; Deepseek V4.1 Flash
  * </pre>
  *
- * <p>严格回填要求 URL、emoji 与样式标记均按请求结构原样保留；缺失或错位时，
+ * <p>严格回填要求 URL、表情位置与样式标记均按请求结构保留；缺失或错位时，
  * 整条拒绝回填并保持原消息，不走忽略锚点或其它降级对齐。</p>
  */
 public class EmojiHeadingMentionRegressionTest {
 
     @org.junit.Before
-    public void activateFixtureProfile() { ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class, OpaqueNodeTranslationTest.class); }
+    public void activateFixtureProfile() { ContentNodeTestProfile.activate(ContentNodesTest.class, OpaqueNodeTranslationTest.class); }
 
     @org.junit.After
     public void clearFixtureProfile() { ContentNodeTestProfile.clear(); }
@@ -53,10 +53,10 @@ public class EmojiHeadingMentionRegressionTest {
                 new NewLineContentNode(),
                 new HeadingContentNode(list(new TextContentNode("Announcing 2 new abliterated models:")), 1),
                 new NewLineContentNode(),
-                new CustomEmojiContentNode(1519013780426854520L, ":qwen:"),
+                new CustomEmojiContentNode(":qwen:"),
                 new TextContentNode(" Qwen 3 27b"),
                 new NewLineContentNode(),
-                new CustomEmojiContentNode(1520140362390438120L, ":deepseek:"),
+                new CustomEmojiContentNode(":deepseek:"),
                 new TextContentNode(" Deepseek V4.1 Flash"));
     }
 
@@ -68,12 +68,12 @@ public class EmojiHeadingMentionRegressionTest {
 
         assertNotNull(r);
         assertEquals("<keep1/>\nAnnouncing 2 new abliterated models:\n"
-                + " :qwen:  Qwen 3 27b\n :deepseek:  Deepseek V4.1 Flash", r.text);
+                + "<keep2/> Qwen 3 27b\n<keep3/> Deepseek V4.1 Flash", r.text);
         assertEquals(3, r.segmentCount);
         assertTrue("标题文本必须进请求",
                 r.text.contains("Announcing 2 new abliterated models:"));
-        assertTrue("自定义 emoji alt 必须作为锚点进请求", r.text.contains(":qwen:"));
-        assertTrue(r.text.contains(":deepseek:"));
+        assertFalse(r.text.contains(":qwen:"));
+        assertFalse(r.text.contains(":deepseek:"));
         assertTrue(r.text.contains("Qwen 3 27b"));
         assertTrue(r.text.contains("Deepseek V4.1 Flash"));
         assertFalse("角色名不得进请求（提及是不可翻译结构）", r.text.contains("Role Display Name"));
@@ -85,8 +85,8 @@ public class EmojiHeadingMentionRegressionTest {
         List<Object> nodes = reportedTree();
         List<Object> out = ContentPlanTestSupport.replace(nodes,
                 "<keep1/>\n宣布 2 款新的 abliterated 模型：\n"
-                        + ":qwen: Qwen 3 27b\n"
-                        + ":deepseek: Deepseek V4.1 Flash");
+                        + "<keep2/> Qwen 3 27b\n"
+                        + "<keep3/> Deepseek V4.1 Flash");
 
         assertNotNull("保留锚点时必须能回填", out);
         // mention 原样保留

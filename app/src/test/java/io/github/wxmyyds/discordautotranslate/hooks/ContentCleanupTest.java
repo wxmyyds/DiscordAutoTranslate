@@ -39,7 +39,7 @@ public class ContentCleanupTest {
     private static final String EXTRA_URL = "https://extra.invalid/unrequested";
 
     @Before public void setup() {
-        ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class);
+        ContentNodeTestProfile.activate(ContentNodesTest.class);
     }
 
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
@@ -167,7 +167,7 @@ public class ContentCleanupTest {
         BulletListContentNode bullets = new BulletListContentNode(3L, true,
                 items(list(text("Item")), list(new UserMentionContentNode("mention"))));
         ContentTree tree = tree(paragraph, bullets, link(URL),
-                new UnicodeEmojiContentNode("anchor", "unused", false),
+                new UnicodeEmojiContentNode("📢"),
                 new InlineCodeContentNode("private"), new CodeBlockContentNode("private", "java", true),
                 new NewLineContentNode(), new UserMentionContentNode("mention"), null,
                 list(text("Nested")));

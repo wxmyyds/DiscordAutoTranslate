@@ -16,7 +16,7 @@ import org.junit.Test;
 /** Logical heading block boundaries are captured once; native models still render all spacing. */
 public class HeadingBoundaryTest {
     @Before public void setup() {
-        ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class);
+        ContentNodeTestProfile.activate(ContentNodesTest.class);
     }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
 
@@ -220,12 +220,12 @@ public class HeadingBoundaryTest {
     @Test public void anchorLeafAtHeadingExitKeepsBoundaryAndIdentity() {
         String url = "https://example.invalid/path";
         LinkContentNode link = new LinkContentNode(list(text(url)), new Object());
-        CustomEmojiContentNode emoji = new CustomEmojiContentNode(42L, ":party:");
+        CustomEmojiContentNode emoji = new CustomEmojiContentNode(":party:");
         ContentTree tree = tree(heading(text("Title")), link, emoji, text("Body"));
-        assertEquals("Title\n " + url + "  :party: Body", extract(tree));
+        assertEquals("Title\n " + url + " <keep1/>Body", extract(tree));
         assertEquals(1, breaks(tree));
         assertTrue(tree.events.get(1).headingBreakBefore);
-        List<Object> out = ContentNodes.replaceChecked(tree, "标题\n" + url + " :party: 正文");
+        List<Object> out = ContentNodes.replaceChecked(tree, "标题\n" + url + " <keep1/>正文");
         assertSame(link, out.get(1));
         assertSame(emoji, out.get(2));
         assertEquals("正文", content(out.get(3)));

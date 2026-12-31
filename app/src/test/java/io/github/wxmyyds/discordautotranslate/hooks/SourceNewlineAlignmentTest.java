@@ -35,11 +35,11 @@ import java.util.List;
 /** Captured source LF and normalized heading block boundaries prove slot alignment. */
 public class SourceNewlineAlignmentTest {
     private static final String URL = "https://discord.gg/IJYuv3wZ";
-    private static final String EMOJI = "\uD83D\uDCE2";
+    private static final String EMOJI_MARKER = "<keep1/>";
 
     @Before
     public void activateFixtureProfile() {
-        ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class,
+        ContentNodeTestProfile.activate(ContentNodesTest.class,
                 OpaqueNodeTranslationTest.class);
     }
 
@@ -294,7 +294,7 @@ public class SourceNewlineAlignmentTest {
     public void anchorIntervalsCannotBorrowLinesEvenWhenGlobalTotalMatches() {
         ContentTree tree = compiled(anchorIntervalNodes());
         ContentNodes.Rejection failure = rejected(tree,
-                "甲\n丙 " + URL + " 丁\n戊\n己\n借来的行 " + EMOJI
+                "甲\n丙 " + URL + " 丁\n戊\n己\n借来的行 " + EMOJI_MARKER
                         + " 庚\n辛\n壬 " + URL + " 癸\n子\n丑",
                 ContentNodes.RejectionReason.LINE_COUNT);
         assertEquals(3, failure.expected);
@@ -307,8 +307,9 @@ public class SourceNewlineAlignmentTest {
         String translated = anchorIntervalTranslation();
         rejected(tree, translated.replaceFirst("IJYuv3wZ", "lJYuv3wZ"),
                 ContentNodes.RejectionReason.URL_COUNT);
-        rejected(tree, translated.replace(EMOJI, ""), ContentNodes.RejectionReason.EMOJI_COUNT);
-        rejected(tree, translated.replace(EMOJI, EMOJI + EMOJI), ContentNodes.RejectionReason.EMOJI_COUNT);
+        rejected(tree, translated.replace(EMOJI_MARKER, ""), ContentNodes.RejectionReason.RETAINED_MARKER);
+        rejected(tree, translated.replace(EMOJI_MARKER, EMOJI_MARKER + EMOJI_MARKER),
+                ContentNodes.RejectionReason.RETAINED_MARKER);
     }
 
     @Test
@@ -494,11 +495,10 @@ public class SourceNewlineAlignmentTest {
     @Test
     public void synthesizedAdFixtureKeepsHeadingPricesRepeatedUrlEmojiBracketAndInlineHash() {
         // Deliberately synthesized regression fixture, NOT an exact native-device tree capture.
-        String alt = ":party:";
         HeadingContentNode heading = new HeadingContentNode(list(text("Lower Rates Are Back")), 2);
         LinkContentNode firstUrl = link(URL);
         LinkContentNode secondUrl = link(URL);
-        CustomEmojiContentNode custom = new CustomEmojiContentNode(42L, alt);
+        CustomEmojiContentNode custom = new CustomEmojiContentNode(":party:");
         List<Object> nodes = list(heading, text("\n"),
                 new EmphasisContentNode(list(text("$5 per million coins"))), text("\n"),
                 new EmphasisContentNode(list(text("$10 per two million coins"))), text("\n"),
@@ -512,12 +512,11 @@ public class SourceNewlineAlignmentTest {
         assertEquals("Lower Rates Are Back\n<x1>$5 per million coins</x1>\n"
                         + "<x2>$10 per two million coins</x2>\n<x3>$20 per five million coins</x3>\n"
                         + "Fast delivery\nSecure trades\n5M coins available now\n " + URL
-                        + "  [ " + alt + " ] Order today\nLimited stock\nBuy now\n " + URL
+                        + "  [<keep1/>] Order today\nLimited stock\nBuy now\n " + URL
                         + " \nThanks #market\n5M more coins\nReady today", extracted(tree));
         String translated = "优惠价格回归\n<x1>$5 / 百万金币</x1>\n"
                 + "<x2>$10 / 两百万金币</x2>\n<x3>$20 / 五百万金币</x3>\n"
-                + "快速交付\n安全交易\n现有 5M 金币\n" + URL + " [" + alt
-                + "] 立即下单\n库存有限\n现在购买\n" + URL
+                + "快速交付\n安全交易\n现有 5M 金币\n" + URL + " [<keep1/>] 立即下单\n库存有限\n现在购买\n" + URL
                 + "\n谢谢 #market\n再有 5M 金币\n今日可交付";
         List<Object> out = replaced(tree, translated);
         assertEquals(nodes.size(), out.size());
@@ -540,8 +539,7 @@ public class SourceNewlineAlignmentTest {
         }
         assertEquals("优惠价格回归\n<x1>$5 / 百万金币</x1>\n"
                         + "<x2>$10 / 两百万金币</x2>\n<x3>$20 / 五百万金币</x3>\n"
-                        + "快速交付\n安全交易\n现有 5M 金币\n " + URL + "  [ " + alt
-                        + " ] 立即下单\n库存有限\n现在购买\n " + URL
+                        + "快速交付\n安全交易\n现有 5M 金币\n " + URL + "  [<keep1/>] 立即下单\n库存有限\n现在购买\n " + URL
                         + " \n谢谢 #market\n再有 5M 金币\n今日可交付", extracted(compiled(out)));
         assertEquals("Lower Rates Are Back", content(heading.getContent().get(0)));
         assertEquals("$5 per million coins", content(((EmphasisContentNode) nodes.get(2)).getContent().get(0)));
@@ -557,13 +555,13 @@ public class SourceNewlineAlignmentTest {
     private static List<Object> anchorIntervalNodes() {
         return list(text("a\nb"), text("\n"), text("c"), link(URL),
                 text("d"), text("\n"), text("e\nf"),
-                new UnicodeEmojiContentNode(EMOJI, "x", false),
+                new UnicodeEmojiContentNode("📢"),
                 text("g\nh"), text("\n"), text("i"), link(URL),
                 text("j\nk"), text("\n"), text("l"));
     }
 
     private static String anchorIntervalTranslation() {
-        return "甲\n乙\n丙 " + URL + " 丁\n戊\n己 " + EMOJI
+        return "甲\n乙\n丙 " + URL + " 丁\n戊\n己 " + EMOJI_MARKER
                 + " 庚\n辛\n壬 " + URL + " 癸\n子\n丑";
     }
 
