@@ -1,0 +1,55 @@
+name: Verify optimized module APK
+description: Check the signed APK and retain its R8 mapping before distribution.
+inputs:
+  build-type:
+    description: Debug or Release
+    required: true
+outputs:
+  apk:
+    description: Verified APK path
+    value: ${{ steps.check.outputs.apk }}
+runs:
+  using: composite
+  steps:
+    - name: Check R8, LSPosed entry, resources and signature
+      id: check
+      shell: bash
+      env:
+        BUILD_TYPE: ${{ inputs.build-type }}
+      run: |
+        set -euo pipefail
+        variant=${BUILD_TYPE,,}
+        apk="app/build/outputs/apk/$variant/app-$variant.apk"
+        mapping="app/build/outputs/mapping/$variant/mapping.txt"
+        tools="$ANDROID_HOME/build-tools/36.0.0"
+        analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+        "$tools/apksigner" verify --verbose --print-certs "$apk"
+        grep -Fxq '# compiler: R8' "$mapping" || { echo '::error::Missing R8 mapping'; exit 1; }
+        [[ "$("$analyzer" manifest debuggable "$apk")" == false ]] || {
+          echo '::error::Expected a non-debuggable APK for full optimization'; exit 1;
+        }
+
+        # The only entry is loaded by name from outside the DEX, not the manifest.
+        for file in java_init.list module.prop scope.list; do
+          path="META-INF/xposed/$file"
+          unzip -p "$apk" "$path" | cmp - "app/src/main/resources/$path"
+        done
+        entry=$(unzip -p "$apk" META-INF/xposed/java_init.list)
+        methods=$("$analyzer" dex code --class "$entry" "$apk" | grep '^[.]method public ')
+        for method in '<init>()V' 'onModuleLoaded(' 'onPackageReady(' 'onHotReloading(' 'onHotReloaded('; do
+          grep -Fq " $method" <<< "$methods" || { echo "::error::Missing $entry.$method"; exit 1; }
+        done
+        unzip -p "$apk" assets/forum.js | cmp - app/src/main/assets/forum.js
+        resources=$("$tools/aapt2" dump resources "$apk")
+        for name in translate_24 progress_activity_24 error_24; do
+          grep -Fq "drawable/$name" <<< "$resources" || { echo "::error::Missing drawable/$name"; exit 1; }
+        done
+        echo "apk=$apk" >> "$GITHUB_OUTPUT"
+        echo "mapping=$mapping" >> "$GITHUB_OUTPUT"
+
+    - name: Archive R8 mapping separately from the APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: r8-mapping-${{ inputs.build-type }}-${{ github.run_id }}
+        path: ${{ steps.check.outputs.mapping }}
+        if-no-files-found: error
