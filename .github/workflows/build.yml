@@ -17,6 +17,7 @@ on:
   pull_request:
     branches: [ main ]
     paths:
+      - '.github/actions/verify-apk/**'
       - 'app/**'
       - 'build.gradle'
       - 'settings.gradle'
@@ -26,6 +27,7 @@ on:
   push:
     branches-ignore: [ main ]
     paths:
+      - '.github/actions/verify-apk/**'
       - 'app/**'
       - 'build.gradle'
       - 'settings.gradle'
@@ -116,16 +118,6 @@ jobs:
             echo "task=Debug" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Verify xposed resources are present
-        run: |
-          set -e
-          for f in app/src/main/resources/META-INF/xposed/java_init.list \
-                   app/src/main/resources/META-INF/xposed/module.prop \
-                   app/src/main/resources/META-INF/xposed/scope.list; do
-            test -f "$f" || { echo "missing $f"; exit 1; }
-          done
-          echo "entry class: $(cat app/src/main/resources/META-INF/xposed/java_init.list)"
-
       - name: Assemble
         run: gradle --no-daemon assemble${{ steps.cfg.outputs.task }}
 
@@ -141,41 +133,15 @@ jobs:
           path: app/build/reports/tests/**
           if-no-files-found: ignore
 
-      - name: Verify APK contents (xposed entry + scope)
-        run: |
-          set -e
-          APK=$(find app/build/outputs/apk -name '*.apk' | head -n 1)
-          echo "APK: $APK"
-          test -n "$APK" || { echo "no apk produced"; exit 1; }
-          echo "--- META-INF/xposed entries ---"
-          unzip -l "$APK" | grep -i 'META-INF/xposed' || { echo "xposed metadata missing from APK"; exit 1; }
-          echo "--- java_init.list ---"
-          unzip -p "$APK" META-INF/xposed/java_init.list
-          echo "--- module.prop ---"
-          unzip -p "$APK" META-INF/xposed/module.prop
-          # 图标是模块自带资源，必须打包进 APK；缺失会导致运行期图标为空白。
-          # 用 aapt2 dump resources 按名字确认编译后的资源表里确实存在这三项。
-          echo "--- module drawables ---"
-          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          test -x "$AAPT" || { echo "aapt2 not found"; exit 1; }
-          RES=$($AAPT dump resources "$APK")
-          for name in translate_24 progress_activity_24 error_24; do
-            echo "$RES" | grep -q "drawable/$name" \
-              || { echo "drawable/$name missing from APK resources"; exit 1; }
-            echo "ok: drawable/$name"
-          done
-
-      - name: Verify APK signature
-        run: |
-          set -e
-          APK=$(find app/build/outputs/apk -name '*.apk' | head -n 1)
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          test -x "$APKSIGNER" || { echo "apksigner not found"; exit 1; }
-          "$APKSIGNER" verify --print-certs "$APK"
+      - name: Verify optimized APK
+        id: verify
+        uses: ./.github/actions/verify-apk
+        with:
+          build-type: ${{ steps.cfg.outputs.task }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DiscordAutoTranslate-${{ steps.cfg.outputs.task }}-${{ github.sha }}
-          path: app/build/outputs/apk/**/*.apk
+          path: ${{ steps.verify.outputs.apk }}
           if-no-files-found: error

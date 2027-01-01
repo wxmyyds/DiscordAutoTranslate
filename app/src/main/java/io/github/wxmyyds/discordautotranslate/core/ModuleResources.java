@@ -13,8 +13,6 @@ import java.io.ByteArrayOutputStream;
 
 import androidx.annotation.Nullable;
 
-import io.github.wxmyyds.discordautotranslate.R;
-
 import io.github.libxposed.api.XposedInterface;
 
 /**
@@ -29,23 +27,13 @@ import io.github.libxposed.api.XposedInterface;
  */
 public final class ModuleResources {
 
+    // 按名称从模块资源表加载，压缩时由 res/raw 下的 tools:keep 保留。
     /** 翻译图标（已翻译 / 显示原文）。 */
     private static final String ICON_TRANSLATE = "translate_24";
     /** 翻译中图标（旋转）。 */
     private static final String ICON_PROGRESS = "progress_activity_24";
     /** 失败图标。 */
     private static final String ICON_ERROR = "error_24";
-
-    /**
-     * 显式引用 R.drawable，防止开启资源压缩（shrinkResources）时
-     * 因代码中只用 {@code getIdentifier} 按名字查而把这些图标误删。
-     */
-    @SuppressWarnings("unused")
-    private static final int[] KEEP_ALIVE = {
-            R.drawable.translate_24,
-            R.drawable.progress_activity_24,
-            R.drawable.error_24,
-    };
 
     private static volatile XposedInterface sXposed;
     /** 解析出的模块资源表；为 null 表示未解析或解析失败。 */

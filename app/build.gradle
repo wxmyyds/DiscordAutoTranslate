@@ -51,16 +51,13 @@ android {
         versionName "0.1.0-stage1"
     }
 
-    buildTypes {
-        debug {
-            signingConfig signingConfigs.release
-        }
-        release {
-            // Hook 依赖宿主类名和反射成员，当前不启用混淆。
-            minifyEnabled false
-            shrinkResources false
-            signingConfig signingConfigs.release
-        }
+    // Debug 也是交付给用户验证的 APK。可调试变体会禁用 R8 的优化和混淆。
+    buildTypes.configureEach {
+        signingConfig signingConfigs.release
+        debuggable false
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
     }
 
     compileOptions {

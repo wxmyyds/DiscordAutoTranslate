@@ -275,19 +275,12 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon assembleRelease --stacktrace
-          # AGP names signed APKs app-release.apk; require the signed file.
-          test -f app/build/outputs/apk/release/app-release.apk \
-            || { echo "::error::未生成已签名 APK"; ls -l app/build/outputs/apk/release/; exit 1; }
 
-      # Verify that the APK has a certificate and that apksigner accepts it before publishing.
-      - name: Verify APK signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          test -x "$APKSIGNER" || { echo "::error::Required apksigner is missing"; exit 1; }
-          echo "使用 $APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+      - name: Verify optimized APK before publishing
+        id: verify
+        uses: ./.github/actions/verify-apk
+        with:
+          build-type: Release
 
       # Version changes go in a commit referenced only by the tag, leaving main unchanged.
       # LSPosed 仓库会读取该 Release 的 APK 与 tag；tag 格式 {versionCode}-{versionName}。
@@ -299,6 +292,7 @@ jobs:
           VERSION: ${{ steps.resolve.outputs.version }}
           VERSION_CODE: ${{ steps.resolve.outputs.versionCode }}
           TAG: ${{ steps.resolve.outputs.tag }}
+          APK: ${{ steps.verify.outputs.apk }}
           LSPOSED_REPO_TOKEN: ${{ secrets.LSPOSED_REPO_TOKEN }}
         run: |
           set -euo pipefail
@@ -306,7 +300,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          cp app/build/outputs/apk/release/app-release.apk "$APP_NAME.apk"
+          cp "$APK" "$APP_NAME.apk"
 
           git add app/build.gradle
           git commit -m "chore(release): $TAG"
