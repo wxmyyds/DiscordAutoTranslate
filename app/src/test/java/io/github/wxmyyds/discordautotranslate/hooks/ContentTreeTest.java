@@ -11,6 +11,8 @@ import static org.junit.Assert.assertTrue;
 
 import io.github.wxmyyds.discordautotranslate.core.ContentTree;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
+import io.github.wxmyyds.discordautotranslate.hooks.EmojiAnchorTest.CustomEmojiContentNode;
+import io.github.wxmyyds.discordautotranslate.hooks.EmojiAnchorTest.UnicodeEmojiContentNode;
 
 import org.junit.After;
 import org.junit.Before;
@@ -93,22 +95,6 @@ public class ContentTreeTest {
         }
     }
 
-    public static final class UnicodeEmojiContentNode {
-        private final String content;
-        private int reads;
-
-        public UnicodeEmojiContentNode(String content) { this.content = content; }
-        public String getContent() { reads++; return content; }
-    }
-
-    public static final class CustomEmojiContentNode {
-        private final String alt;
-        private int reads;
-
-        public CustomEmojiContentNode(String alt) { this.alt = alt; }
-        public String getAlt() { reads++; return alt; }
-    }
-
     private static class HiddenChildren {
         final List<Object> content;
         int reads;
@@ -168,7 +154,7 @@ public class ContentTreeTest {
     }
 
     @Test
-    public void nativeGettersAreReadOnlyOncePerOccurrenceDuringCompile() {
+    public void compileReadsRequiredGettersOnceAndSkipsEmojiLabels() {
         TextContentNode before = new TextContentNode(" before ");
         ParagraphContentNode paragraph = new ParagraphContentNode(list(before));
         TextContentNode urlText = new TextContentNode("https://example.com/ExactId");
@@ -184,15 +170,15 @@ public class ContentTreeTest {
         assertEquals(ContentTree.Kind.URL, tree.root.children.get(1).kind);
         assertEquals("https://example.com/ExactId", tree.root.children.get(1).text);
         assertTrue(tree.root.children.get(1).children.isEmpty());
-        assertEquals(ContentTree.Kind.EMOJI, tree.root.children.get(2).kind);
-        assertEquals(ContentTree.Kind.EMOJI, tree.root.children.get(3).kind);
-        String expected = " before  https://example.com/ExactId  \uD83D\uDE42  :wave: \n• item";
+        assertEquals(ContentTree.Kind.OPAQUE, tree.root.children.get(2).kind);
+        assertEquals(ContentTree.Kind.OPAQUE, tree.root.children.get(3).kind);
+        String expected = " before  https://example.com/ExactId <keep1/><keep2/>\n• item";
         assertEquals(expected, extracted(tree).text);
         assertEquals(expected, extracted(tree).text);
 
         for (int attempt = 0; attempt < 2; attempt++) {
             List<Object> rebuilt = ContentNodes.replacePlanned(tree,
-                    "之前 https://example.com/ExactId \uD83D\uDE42 :wave: \n• 项目");
+                    "之前 https://example.com/ExactId <keep1/><keep2/>\n• 项目");
             assertNotNull(rebuilt);
             assertEquals(" 之前 ", ((TextContentNode)
                     ((ParagraphContentNode) rebuilt.get(0)).content.get(0)).content);
@@ -208,8 +194,8 @@ public class ContentTreeTest {
         assertEquals(1, before.reads);
         assertEquals(1, url.reads);
         assertEquals(1, urlText.reads);
-        assertEquals(1, unicode.reads);
-        assertEquals(1, custom.reads);
+        assertEquals(0, unicode.reads);
+        assertEquals(0, custom.reads);
         assertEquals(1, bullets.reads);
         assertEquals(1, itemText.reads);
     }
@@ -489,7 +475,7 @@ public class ContentTreeTest {
         ContentTree tree = compiled(list(new TextContentNode("first"), inline, code, unicode,
                 new TextContentNode("second"), url, custom, new TextContentNode("third")));
         TextExtractor.Result result = extracted(tree);
-        assertEquals("first<keep1/><keep2/> \uD83D\uDE42 second https://example.com/ExactId  :wave: third",
+        assertEquals("first<keep1/><keep2/><keep3/>second https://example.com/ExactId <keep4/>third",
                 result.text);
         assertEquals(3, result.segmentCount);
         assertEquals(3, result.textNodeCount);
@@ -501,7 +487,7 @@ public class ContentTreeTest {
         assertEquals("<keep2/>", tree.events.get(2).retainedMarker);
         assertEquals(0, tree.root.children.get(5).segmentCount);
 
-        String translated = "第一<keep1/><keep2/> \uD83D\uDE42 第二 https://example.com/ExactId :wave: 第三";
+        String translated = "第一<keep1/><keep2/><keep3/>第二 https://example.com/ExactId <keep4/>第三";
         List<Object> rebuilt = ContentNodes.replacePlanned(tree, translated);
         assertNotNull(rebuilt);
         assertEquals("第一", ((TextContentNode) rebuilt.get(0)).content);
@@ -520,12 +506,12 @@ public class ContentTreeTest {
         assertNull(ContentNodes.replacePlanned(tree, translated.replace("<keep1/>", "")));
         assertNull(ContentNodes.replacePlanned(tree, translated.replace("<keep2/>", "")));
         assertNull(ContentNodes.replacePlanned(tree, translated.replace("ExactId", "Exactld")));
-        assertNull(ContentNodes.replacePlanned(tree, translated.replace("\uD83D\uDE42", "")));
-        assertNull(ContentNodes.replacePlanned(tree, translated + " \uD83D\uDE42"));
+        assertNull(ContentNodes.replacePlanned(tree, translated.replace("<keep3/>", "")));
+        assertNull(ContentNodes.replacePlanned(tree, translated + "<keep4/>"));
         assertNull(ContentNodes.replacePlanned(tree,
-                "第一<keep1/><keep2/> :wave: 第二 https://example.com/ExactId \uD83D\uDE42 第三"));
-        assertEquals(1, unicode.reads);
-        assertEquals(1, custom.reads);
+                "第一<keep1/><keep2/><keep4/>第二 https://example.com/ExactId <keep3/>第三"));
+        assertEquals(0, unicode.reads);
+        assertEquals(0, custom.reads);
     }
 
     @Test
@@ -680,10 +666,10 @@ public class ContentTreeTest {
         List<Object> tailChildren = list(new UnicodeEmojiContentNode("🙂"));
         ParagraphContentNode tail = new ParagraphContentNode(tailChildren);
         ContentTree tree = compiled(list(new TextContentNode("hello"), tail));
-        assertNotNull(ContentNodes.replacePlanned(tree, "你好 🙂"));
+        assertNotNull(ContentNodes.replacePlanned(tree, "你好 <keep1/>"));
         tailChildren.clear();
         tailChildren.add(new CustomEmojiContentNode(":new:"));
-        assertNull(ContentNodes.replacePlanned(tree, "你好 🙂"));
+        assertNull(ContentNodes.replacePlanned(tree, "你好 <keep1/>"));
 
         List<Object> urlChildren = list(new TextContentNode("https://example.com/ExactId"));
         LinkContentNode url = new LinkContentNode(urlChildren, new Object());

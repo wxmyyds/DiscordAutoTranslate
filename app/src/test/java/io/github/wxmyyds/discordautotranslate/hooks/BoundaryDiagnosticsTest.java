@@ -18,7 +18,7 @@ import java.util.List;
 public class BoundaryDiagnosticsTest {
     @Before public void setup() {
         ContentNodeTestProfile.activate(ContentNodesTest.class, OpaqueNodeTranslationTest.class,
-                EmojiAnchorTest.class, BoundaryDiagnosticsTest.class);
+                BoundaryDiagnosticsTest.class);
     }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
 
@@ -220,8 +220,8 @@ public class BoundaryDiagnosticsTest {
 
     @Test public void missingTextBetweenCodeAndEmojiRejectsWholeResult() {
         ContentTree tree = tree(new InlineCodeContentNode("private-code"), text("private-middle"),
-                new EmojiAnchorTest.CustomEmojiContentNode(42L, ":private_name:"));
-        rejected(tree, "<keep1/>:private_name:",
+                new EmojiAnchorTest.CustomEmojiContentNode(":private_name:"));
+        rejected(tree, "<keep1/><keep2/>",
                 ContentNodes.RejectionReason.PARAGRAPH_MISSING);
     }
 

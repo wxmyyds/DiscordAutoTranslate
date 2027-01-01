@@ -8,7 +8,7 @@ import java.util.List;
 
 /** One occurrence-based host tree snapshot shared by extraction, alignment and reconstruction. */
 public final class ContentTree {
-    public enum Kind { SEQUENCE, CONTAINER, LIST, TEXT, URL, EMOJI, INLINE_CODE, CODE_BLOCK, BREAK, OPAQUE }
+    public enum Kind { SEQUENCE, CONTAINER, LIST, TEXT, URL, INLINE_CODE, CODE_BLOCK, BREAK, OPAQUE }
     public enum EventKind { NODE, LIST_START, ITEM_START, ITEM_END, LIST_END }
     private static final int MAX_DEPTH = 12;
     private static final int MAX_OCCURRENCES = 8192;
@@ -83,7 +83,7 @@ public final class ContentTree {
         public final boolean styled;
         /** Exact heading occurrence transition not already separated by captured source LF. */
         public final boolean headingBreakBefore;
-        /** Content-free anchor for a retained opaque/code leaf; null for text/break/URL/emoji. */
+        /** Content-free anchor for a retained leaf, including emoji; null for text/break/URL. */
         public final String retainedMarker;
         private Event(EventKind kind, Node node, boolean styled, boolean headingBreakBefore,
                       String retainedMarker) {
@@ -146,8 +146,6 @@ public final class ContentTree {
                 if ("CodeBlockContentNode".equals(name)) return leaf(value, Kind.CODE_BLOCK, name, null);
                 if ("NewLineContentNode".equals(name) || "LineBreakContentNode".equals(name))
                     return leaf(value, Kind.BREAK, name, null);
-                String emoji = TextExtractor.nodeEmojiText(value);
-                if (emoji != null) return leaf(value, Kind.EMOJI, name, emoji);
                 boolean list = "BulletListContentNode".equals(name);
                 if (list || TextExtractor.isTextContainer(name)) {
                     Object raw = Reflect.callMember(value, list ? "getItems" : "getContent");
@@ -163,6 +161,8 @@ public final class ContentTree {
                     return new Node(value, list ? Kind.LIST : Kind.CONTAINER, name, null,
                             sequence.children, sequence);
                 }
+                // Emoji are opaque too: a custom name can also be a word in the message,
+                // and a provider may drop a literal glyph. Keep the occurrence, not its label.
                 return leaf(value, Kind.OPAQUE, name, null);
             } finally { path.remove(value); }
         }

@@ -53,7 +53,7 @@ public final class ContentNodes {
     /** Fixed classifications only; never carries source text, translation, anchors or identity. */
     enum RejectionReason {
         INVALID_INPUT, NO_TRANSLATABLE_SEGMENTS, SEGMENT_MARKER, EMPTY_TRANSLATION,
-        URL_COUNT, EMOJI_COUNT, RETAINED_MARKER, ANCHOR_ORDER, STYLE_OPEN, STYLE_CLOSE, STYLE_EMPTY,
+        URL_COUNT, RETAINED_MARKER, ANCHOR_ORDER, STYLE_OPEN, STYLE_CLOSE, STYLE_EMPTY,
         UNASSIGNED_TEXT, PARAGRAPH_MISSING, PARAGRAPH_EXTRA, SOURCE_BOUNDARY_AMBIGUOUS,
         LINE_COUNT, LINE_EMPTY, LIST_ITEM_EMPTY, PART_COUNT,
         RETAINED_STRUCTURE_CHANGED, TEXT_CONSTRUCTOR, CONTAINER_CONSTRUCTOR, CONSUMPTION_COUNT
@@ -382,8 +382,7 @@ public final class ContentNodes {
     }
 
     private static Replacement alignTranslation(String plain, ContentTree tree, AlignmentPlan plan) {
-        requireAnchorCounts(plain, plan.urls, RejectionReason.URL_COUNT);
-        requireAnchorCounts(plain, plan.emojiAnchors, RejectionReason.EMOJI_COUNT);
+        requireUrlCounts(plain, plan.urls);
         List<TranslationMarkers.Span> styles;
         try {
             styles = TranslationMarkers.matchPlan(plain, plan.styleMarkers, plan.retainedMarkers);
@@ -594,14 +593,14 @@ public final class ContentNodes {
         }
     }
 
-    /** Verify multiplicity without ever emitting the anchor itself. */
-    private static void requireAnchorCounts(String plain, List<String> anchors,
-                                             RejectionReason reason) {
+    /** Raw URLs have no occurrence id after decoding. All retained nodes use numbered markers. */
+    private static void requireUrlCounts(String plain, List<String> urls) {
         java.util.Map<String, Integer> expected = new java.util.LinkedHashMap<>();
-        for (String anchor : anchors) expected.merge(anchor, 1, Integer::sum);
+        for (String url : urls) expected.merge(url, 1, Integer::sum);
         for (java.util.Map.Entry<String, Integer> entry : expected.entrySet()) {
             int actual = countOccurrences(plain, entry.getKey());
-            if (actual != entry.getValue()) throw new Rejection(reason, entry.getValue(), actual);
+            if (actual != entry.getValue())
+                throw new Rejection(RejectionReason.URL_COUNT, entry.getValue(), actual);
         }
     }
 
@@ -744,7 +743,7 @@ public final class ContentNodes {
     /**
      * 回填对齐计划：按树序枚举可翻译片段及必须精确保留的定位/样式标记。
      *
-     * <p>{@code groupIds} 与片段消费顺序一致；URL、emoji 按原数量和顺序保留，
+     * <p>{@code groupIds} 与片段消费顺序一致；URL、保留节点按原数量和顺序保留，
      * 样式片段保留对应的 {@code <xN>} 标记。</p>
      */
     static final class AlignmentPlan {
@@ -760,8 +759,6 @@ public final class ContentNodes {
         final List<String> urls = new ArrayList<>();
         /** Content-free retained-leaf anchors from captured occurrences. */
         final List<String> retainedMarkers = new ArrayList<>();
-        /** 按树序的 emoji 定位标记：Unicode 字符或宿主提供的自定义 emoji alt。 */
-        final List<String> emojiAnchors = new ArrayList<>();
         /** 按树序的定位与可翻译片段令牌。 */
         final List<PlanToken> tokens = new ArrayList<>();
         /** 样式标记总数（>0 表示请求里含 {@code <xN>} 标记）。 */
@@ -770,7 +767,7 @@ public final class ContentNodes {
         final IdentityHashMap<ContentTree.Node, PlanToken> singleSlots = new IdentityHashMap<>();
     }
 
-    /** One tree-order token representation for URL, emoji, retained-leaf anchors and text slots. */
+    /** One tree-order token representation for URLs, retained-leaf anchors and text slots. */
     static final class PlanToken {
         final String anchor; // Non-null anchors consume no text slot.
         final int segIndex; // Anchor boundary or text-slot index, captured in tree order.
@@ -865,7 +862,6 @@ public final class ContentNodes {
                     addAnchor(w, event.retainedMarker);
                     break;
                 case URL: addUrlToken(w, node.text); break;
-                case EMOJI: addEmojiToken(w, node.text); break;
                 case BREAK: w.separatorNewlines++; break;
                 default: throw new IllegalStateException("Non-leaf content event");
             }
@@ -881,18 +877,6 @@ public final class ContentNodes {
         boolean pendingListPrefix;
     }
 
-    /**
-     * 记录一个 emoji 定位标记。
-     *
-     * <p>emoji 本身不消费译文片段（显示由原节点完成），但它在请求正文里
-     * 占一个位置，因此把它当作与 URL 同级的定位标记：对齐时按 emoji 切分
-     * 译文间隔，每个间隔各自对齐。</p>
-     */
-    private static void addEmojiToken(PlanWalk w, String emoji) {
-        w.plan.emojiAnchors.add(emoji);
-        addAnchor(w, emoji);
-    }
-
     private static void addUrlToken(PlanWalk w, String url) {
         w.plan.urls.add(url);
         addAnchor(w, url);
@@ -906,7 +890,7 @@ public final class ContentNodes {
     /**
      * 记录一个可翻译片段：空行分隔推进段落组。
      *
-     * <p>URL 与 emoji 都作为必须保留的定位标记；列表项按独立行分组。
+     * <p>URL 与保留节点都作为必须保留的定位标记；列表项按独立行分组。
      * {@code forceNewGroup} 由列表项边界推进段落组。</p>
      */
     private static void addSegment(PlanWalk w, ContentTree.Event event, int sourceLines, int styleId) {
@@ -930,7 +914,7 @@ public final class ContentNodes {
         w.separatorNewlines = 0;
     }
 
-    /** Count only captured text whitespace; URL/emoji/opaque and synthetic code text give no proof. */
+    /** Count only captured text whitespace; URL/opaque and synthetic code text give no proof. */
     private static void addSourceWhitespace(PlanWalk w, String text, int start, int end) {
         for (int i = start; i < end; i++) if (text.charAt(i) == '\n') w.separatorNewlines++;
     }

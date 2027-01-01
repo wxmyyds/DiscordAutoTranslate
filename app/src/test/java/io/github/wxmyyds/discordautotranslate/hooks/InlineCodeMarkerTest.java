@@ -15,7 +15,7 @@ import org.junit.Test;
 
 /** Inline-code occurrences provide exact same-line anchors; code is never read or translated. */
 public class InlineCodeMarkerTest {
-    @Before public void setup() { ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class,
+    @Before public void setup() { ContentNodeTestProfile.activate(ContentNodesTest.class,
             InlineCodeMarkerTest.class); }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
     private static List<Object> list(Object... nodes) { return new ArrayList<>(Arrays.asList(nodes)); }
@@ -139,16 +139,16 @@ public class InlineCodeMarkerTest {
     @Test public void codeMarkerAndUrlEmojiUseOneOrderedAnchorStream() {
         String url = "https://example.invalid/path";
         LinkContentNode link = new LinkContentNode(list(text(url)), new Object());
-        CustomEmojiContentNode emoji = new CustomEmojiContentNode(42L, ":party:");
+        CustomEmojiContentNode emoji = new CustomEmojiContentNode(":party:");
         ContentTree tree = tree(text("A"), new InlineCodeContentNode("one"), text("B"), link,
                 text("C"), emoji, text("D"));
-        List<Object> out = ContentNodes.replaceChecked(tree, "甲<keep1/>乙" + url + "丙:party:丁");
+        List<Object> out = ContentNodes.replaceChecked(tree, "甲<keep1/>乙" + url + "丙<keep2/>丁");
         assertSame(link, out.get(3));
         assertSame(emoji, out.get(5));
         assertEquals("丁", content(out.get(6)));
         // The URL preceding the code is no longer silently filtered from its interval.
         // It remains output until the next required URL token proves the ordering is invalid.
-        reject(tree, "甲" + url + "乙<keep1/>丙:party:丁", ContentNodes.RejectionReason.ANCHOR_ORDER);
+        reject(tree, "甲" + url + "乙<keep1/>丙<keep2/>丁", ContentNodes.RejectionReason.ANCHOR_ORDER);
     }
 
     @Test public void nativeListShapesAndTitleBoundaryRemainWithCodeMarkers() {
@@ -193,8 +193,8 @@ public class InlineCodeMarkerTest {
     @Test public void reservedFragmentsStopAtNativeAnchorsButNotAtAdjacentStyles() {
         String url = "https://example.invalid/page";
         Object[] anchors = {new InlineCodeContentNode("private"), new UserMentionContentNode("user"),
-                new LinkContentNode(list(text(url)), new Object()), new CustomEmojiContentNode(42L, ":party:")};
-        String[] values = {"<keep1/>", "<keep1/>", url, ":party:"};
+                new LinkContentNode(list(text(url)), new Object()), new CustomEmojiContentNode(":party:")};
+        String[] values = {"<keep1/>", "<keep1/>", url, "<keep1/>"};
         StrongContentNode first = new StrongContentNode(list(text("First")));
         EmphasisContentNode second = new EmphasisContentNode(list(text("Second")));
         for (int i = 0; i < anchors.length; i++) {

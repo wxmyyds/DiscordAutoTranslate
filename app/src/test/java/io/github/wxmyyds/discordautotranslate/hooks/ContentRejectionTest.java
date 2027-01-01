@@ -17,7 +17,7 @@ import java.util.List;
 /** Inspect fixed classifications through the same checked operation used by production. */
 public class ContentRejectionTest {
     @Before public void setup() {
-        ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class);
+        ContentNodeTestProfile.activate(ContentNodesTest.class);
     }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
 
@@ -48,12 +48,10 @@ public class ContentRejectionTest {
         assertFalse(rejection.toString().contains("secret"));
     }
 
-    @Test public void customEmojiMultiplicityIsNotConfusedWithUrlMismatch() {
+    @Test public void aMissingEmojiIsARejectedRetainedNodeNotAUrlMismatch() {
         List<?> source = Arrays.asList(new TextContentNode("Title"),
-                new EmojiAnchorTest.CustomEmojiContentNode(123L, ":private_name:"));
-        ContentNodes.Rejection rejection = rejected(source, "标题", EMOJI_COUNT);
-        assertEquals(1, rejection.expected);
-        assertEquals(0, rejection.actual);
+                new EmojiAnchorTest.CustomEmojiContentNode(":private_name:"));
+        ContentNodes.Rejection rejection = rejected(source, "标题", RETAINED_MARKER);
         assertFalse(rejection.toString().contains("private_name"));
     }
 
@@ -169,16 +167,16 @@ public class ContentRejectionTest {
         List<?> source = Arrays.asList(
                 new StrongContentNode(Arrays.asList(new TextContentNode("Title"))),
                 new TextContentNode("\n\n"),
-                new EmojiAnchorTest.UnicodeEmojiContentNode("👉", "point", false),
+                new EmojiAnchorTest.UnicodeEmojiContentNode("👉"),
                 new LinkContentNode(Arrays.asList(new TextContentNode(url)), new Object()),
-                new EmojiAnchorTest.UnicodeEmojiContentNode("👈", "point", false),
+                new EmojiAnchorTest.UnicodeEmojiContentNode("👈"),
                 new TextContentNode("\n\n"), new TextContentNode("Tokens"),
                 new TextContentNode("\n\n"),
-                new EmojiAnchorTest.UnicodeEmojiContentNode("👉", "point", false),
+                new EmojiAnchorTest.UnicodeEmojiContentNode("👉"),
                 new LinkContentNode(Arrays.asList(new TextContentNode(url)), new Object()),
-                new EmojiAnchorTest.UnicodeEmojiContentNode("👈", "point", false));
+                new EmojiAnchorTest.UnicodeEmojiContentNode("👈"));
         List<Object> output = ContentNodes.replacePlanned(ContentTree.compile(source),
-                "<x1>标题</x1>\n\n👉 " + url + " 👈\n\n令牌\n\n👉 " + url + " 👈");
+                "<x1>标题</x1>\n\n<keep1/> " + url + " <keep2/>\n\n令牌\n\n<keep3/> " + url + " <keep4/>");
         assertNotNull(output);
         assertEquals("令牌", ((TextContentNode) output.get(6)).getContent());
         assertEquals("Tokens", ((TextContentNode) source.get(6)).getContent());

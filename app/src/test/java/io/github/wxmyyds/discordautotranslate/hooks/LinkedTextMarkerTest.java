@@ -19,7 +19,7 @@ import org.junit.Test;
 
 /** Natural-language link display text shares exact format-span markers, not URL preservation. */
 public class LinkedTextMarkerTest {
-    @Before public void setup() { ContentNodeTestProfile.activate(ContentNodesTest.class, EmojiAnchorTest.class); }
+    @Before public void setup() { ContentNodeTestProfile.activate(ContentNodesTest.class); }
     @After public void cleanup() { ContentNodeTestProfile.clear(); }
     private static List<Object> list(Object... nodes) { return new ArrayList<>(Arrays.asList(nodes)); }
     private static TextContentNode text(String text) { return new TextContentNode(text); }
@@ -181,12 +181,16 @@ public class LinkedTextMarkerTest {
         assertSame(originalLink, out.get(2));
     }
 
-    @Test public void labelWithEmojiAndInlineCodePreservesNativeChildren() {
-        CustomEmojiContentNode emoji = new CustomEmojiContentNode(42L, ":party:");
+    @Test public void labelWithEmojiAndInlineCodePreservesNativeChildren() throws Exception {
+        CustomEmojiContentNode emoji = new CustomEmojiContentNode(":party:");
         InlineCodeContentNode code = new InlineCodeContentNode("private");
         ContentTree tree = tree(link(new Object(), text("First"), emoji, code, text("Last")));
-        assertEquals("<x1>First</x1> :party: <keep1/><x2>Last</x2>", extract(tree));
-        List<Object> out = ContentNodes.replaceChecked(tree, "<x1>第一</x1> :party: <keep1/><x2>最后</x2>");
+        assertEquals("<x1>First</x1><keep1/><keep2/><x2>Last</x2>", extract(tree));
+        String translated = decodeWeb(extract(tree), "<span1> 第一 </span1><span k=\"1\"></span>"
+                + "<span k=\"2\"></span><span2> 最后 </span2>");
+        assertEquals("<x1>第一</x1><keep1/><keep2/><x2>最后</x2>", translated);
+        assertNull(Segments.plainTextViolation(translated, extract(tree)));
+        List<Object> out = ContentNodes.replaceChecked(tree, translated);
         LinkContentNode rebuilt = (LinkContentNode) out.get(0);
         assertSame(emoji, rebuilt.getContent().get(1));
         assertSame(code, rebuilt.getContent().get(2));
@@ -377,8 +381,8 @@ public class LinkedTextMarkerTest {
         assertNull(ContentNodes.replacePlanned(tree(a, b), "<x2>乙</x2>\n<x1>甲</x1>"));
         assertNull(ContentNodes.replacePlanned(tree(a, new InlineCodeContentNode("hidden"), b),
                 "<x2>乙</x2><keep1/><x1>甲</x1>"));
-        assertNull(ContentNodes.replacePlanned(tree(a, new CustomEmojiContentNode(1L, ":a:"), b),
-                "<x2>乙</x2>:a:<x1>甲</x1>"));
+        assertNull(ContentNodes.replacePlanned(tree(a, new CustomEmojiContentNode(":a:"), b),
+                "<x2>乙</x2><keep1/><x1>甲</x1>"));
         assertNull(ContentNodes.replacePlanned(tree(a, link(new Object(), text("https://example.org")), b),
                 "<x2>乙</x2>https://example.org<x1>甲</x1>"));
         assertNull(ContentNodes.replacePlanned(tree(a, text("and"), b), swapped));

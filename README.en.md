@@ -114,7 +114,7 @@ Switching between **Model Translation** and **Traditional Translation** preserve
 
 ### Privacy
 
-- Text for translation is sent to the provider you select. Code, mentions, and timestamps recognized by Discord are represented by placeholders. Links, emojis, and unrecognized markup in plain text may still be sent.
+- Text for translation is sent to the provider you select. Emojis, code, mentions, and timestamps recognized by Discord are represented by placeholders. Links, emojis, and unrecognized markup in plain text may still be sent.
 - API keys are stored locally and used only to send requests to the configured provider. Visited server or channel lists are never collected.
 - Diagnostic logging is off by default. Current logs omit message bodies, translations, credentials, and provider error bodies. **Test results and logs from older versions may contain full error responses.** Remove sensitive information before sharing.
 

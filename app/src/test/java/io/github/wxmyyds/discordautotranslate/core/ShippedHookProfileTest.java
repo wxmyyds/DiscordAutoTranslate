@@ -24,7 +24,7 @@ public class ShippedHookProfileTest {
             assertTrue(embed.getBoolean("enabled"));
             assertFalse(embed.has("reason"));
             JSONObject members = root.optJSONObject("members");
-            for (String key : new String[]{"embedHolderViewField", "embedMessageIdGetter",
+            for (String key : new String[]{"getEmojiAnchor", "getAlt", "embedHolderViewField", "embedMessageIdGetter",
                     "embedGetter", "embedDescriptionGetter", "embedTitleGetter",
                     "embedFieldsGetter", "embedFieldNameGetter", "embedFieldValueGetter"}) {
                 assertTrue(members == null || !members.has(key));
@@ -36,7 +36,12 @@ public class ShippedHookProfileTest {
             assertFalse(hooks.has("embed.postPreviewBind"));
             assertFalse(hooks.has("embed.postPreviewRender"));
             assertFalse(root.has("constructorFallbackTypes"));
-            JSONObject recycler = root.getJSONObject("fields").getJSONObject("RecyclerView");
+            JSONObject fields = root.getJSONObject("fields");
+            for (String type : new String[]{"UnicodeEmojiContentNode", "CustomEmojiContentNode"}) {
+                assertFalse(root.getJSONObject("types").has(type));
+                assertFalse(fields.has(type));
+            }
+            JSONObject recycler = fields.getJSONObject("RecyclerView");
             for (String key : new String[]{"stateP", "stateQ", "stateR", "stateS", "stateT", "stateU"}) {
                 assertFalse(recycler.has(key));
             }
@@ -48,7 +53,6 @@ public class ShippedHookProfileTest {
         JSONObject root = profile(352017);
         assertEquals("argument", root.getJSONObject("hooks").getJSONObject("message.render").getString("identitySource"));
         assertEquals("constructorProxy", root.getJSONObject("iconClick").getString("protocol"));
-        assertEquals("c", root.getJSONObject("fields").getJSONObject("UnicodeEmojiContentNode").getString("getEmojiAnchor"));
         JSONObject constructors = root.getJSONObject("nodeConstructors");
         assertEquals(12, constructors.length());
         JSONObject heading = constructors.getJSONObject("HeadingContentNode");

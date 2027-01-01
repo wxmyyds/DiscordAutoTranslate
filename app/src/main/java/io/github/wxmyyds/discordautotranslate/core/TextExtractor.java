@@ -84,36 +84,6 @@ public final class TextExtractor {
         return URL_LIKE.matcher(t).matches();
     }
 
-    /**
-     * 取 emoji 节点在请求正文里的文本形式。
-     *
-     * <p>emoji 在宿主里是独立绘制节点（{@code UnicodeEmojiContentNode} /
-     * {@code CustomEmojiContentNode}），旧实现只在请求里输出一个空格，模型
-     * 完全看不到 emoji 的位置，译文行结构与原文对不上（实测 emoji 被挤到
-     * 行尾/消息末尾）。这里把 emoji 字符（或 {@code :name:}）放进请求，让
-     * 模型看到真实位置；回填时再从译文里剔除，显示仍由原节点完成，因此
-     * emoji 永远是 Discord 原生绘制、位置来自节点树。</p>
-     *
-     * @return emoji 的文本形式；非 emoji 节点或无内容时返回 null
-     */
-    @Nullable
-    public static String nodeEmojiText(Object node) {
-        String name = HookConfiguration.semanticTypeName(node.getClass());
-        if (name == null) {
-            return null;
-        }
-        if (name.equals("UnicodeEmojiContentNode")) {
-            String s = Reflect.callString(node, "getEmojiAnchor");
-            return s == null || s.isEmpty() ? null : s;
-        }
-        if (name.equals("CustomEmojiContentNode")) {
-            // 使用宿主提供的 alt 原值；可能已含 :name: 等格式，不自行改写。
-            String alt = Reflect.callString(node, "getAlt");
-            return alt == null || alt.isEmpty() ? null : alt;
-        }
-        return null;
-    }
-
     @Nullable
     public static Result extract(@Nullable Object structurableText) {
         if (structurableText == null) {
@@ -258,7 +228,7 @@ public final class TextExtractor {
                     }
                     out.append(text, tail, text.length());
                     break;
-                case URL: case EMOJI:
+                case URL:
                     opaque++; out.append(' ').append(node.text).append(' '); break;
                 case INLINE_CODE: case OPAQUE: case CODE_BLOCK:
                     retainedMarkers.add(event.retainedMarker);

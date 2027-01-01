@@ -4,268 +4,122 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
 
+import io.github.wxmyyds.discordautotranslate.core.Segments;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
+import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.AnnotatedStructurableText;
+import io.github.wxmyyds.discordautotranslate.hooks.ContentNodesTest.TextContentNode;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * emoji 作为请求正文里的定位标记。
- *
- * <p>背景：emoji 在宿主里是独立节点（{@code UnicodeEmojiContentNode} /
- * {@code CustomEmojiContentNode}），旧实现只在请求里输出一个空格，模型看不到
- * emoji 的位置，译文行结构与原文对不上（实测 emoji 被挤到行尾/消息末尾）。
- * 现在把 emoji 字符（或 {@code :name:}）写进请求，回填时剔除并据此切分间隔，
- * 显示仍由原节点完成。</p>
- */
+/** Native emoji are retained per occurrence. Literal glyphs and names in prose are not anchors. */
 public class EmojiAnchorTest {
+    @Before public void setup() { ContentNodeTestProfile.activate(ContentNodesTest.class); }
+    @After public void cleanup() { ContentNodeTestProfile.clear(); }
 
-    @org.junit.Before
-    public void activateFixtureProfile() { ContentNodeTestProfile.activate(EmojiAnchorTest.class); }
-
-    @org.junit.After
-    public void clearFixtureProfile() { ContentNodeTestProfile.clear(); }
-
-    /** 文本 emoji 节点：与宿主同名的 getContent()。 */
     public static final class UnicodeEmojiContentNode {
         private final String content;
-        private final String surrogate;
-        private final boolean jumboable;
+        int reads;
 
-        public UnicodeEmojiContentNode(String content, String surrogate, boolean jumboable) {
-            this.content = content;
-            this.surrogate = surrogate;
-            this.jumboable = jumboable;
-        }
-
-        public String getContent() {
-            return content;
-        }
-
-        public String getSurrogate() {
-            return surrogate;
-        }
-
-        public boolean getJumboable() {
-            return jumboable;
-        }
+        UnicodeEmojiContentNode(String content) { this.content = content; }
+        public String getContent() { reads++; return content; }
     }
 
-    /** 自定义 emoji 节点：没有可读字符，只有 alt 名称。 */
     public static final class CustomEmojiContentNode {
-        private final long id;
         private final String alt;
+        int reads;
 
-        public CustomEmojiContentNode(long id, String alt) {
-            this.id = id;
-            this.alt = alt;
-        }
-
-        public long getId() {
-            return id;
-        }
-
-        public String getAlt() {
-            return alt;
-        }
-    }
-
-    public static final class TextContentNode {
-        private final String content;
-
-        public TextContentNode(String content) {
-            this.content = content;
-        }
-
-        public String getContent() {
-            return content;
-        }
-    }
-
-    public static final class AnnotatedStructurableText {
-        private final List<Object> content;
-
-        public AnnotatedStructurableText(List<Object> content) {
-            this.content = content;
-        }
-
-        public List<Object> getContent() {
-            return content;
-        }
+        CustomEmojiContentNode(String alt) { this.alt = alt; }
+        public String getAlt() { reads++; return alt; }
     }
 
     private static List<Object> list(Object... nodes) {
-        return new ArrayList<>(Arrays.asList(nodes));
-    }
-
-    // ------------------------------------------------------------ nodeEmojiText
-
-    @Test
-    public void unicodeEmojiYieldsItsCharacter() {
-        assertEquals("\uD83D\uDCE2", TextExtractor.nodeEmojiText(
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false)));
+        return Arrays.asList(nodes);
     }
 
     @Test
-    public void unicodeEmojiDoesNotSwitchMembersAfterEmptyConfiguredAnchor() {
-        assertNull(TextExtractor.nodeEmojiText(
-                new UnicodeEmojiContentNode("", "\uD83D\uDCE2", false)));
-    }
-
-    @Test
-    public void unicodeEmojiReadsOnlyProfileSelectedSurrogate() throws Exception {
-        org.json.JSONObject root = io.github.wxmyyds.discordautotranslate.core.HookConfiguration
-                .activeConfiguration().snapshot();
-        root.getJSONObject("members").put("getEmojiAnchor", "getSurrogate");
-        io.github.wxmyyds.discordautotranslate.core.HookConfiguration.activate(
-                io.github.wxmyyds.discordautotranslate.core.HookConfiguration.fromDefinitions(root, 352017));
-        assertEquals("\uD83D\uDCE2", TextExtractor.nodeEmojiText(
-                new UnicodeEmojiContentNode("wrong-member", "\uD83D\uDCE2", false)));
-        assertNull(TextExtractor.nodeEmojiText(
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "", false)));
-    }
-
-    @Test
-    public void customEmojiYieldsOriginalAlt() {
-        assertEquals(":blob:",
-                TextExtractor.nodeEmojiText(new CustomEmojiContentNode(7L, ":blob:")));
-    }
-
-    @Test
-    public void nonEmojiNodesYieldNull() {
-        assertEquals(null, TextExtractor.nodeEmojiText(new TextContentNode("hi")));
-        assertEquals(null, TextExtractor.nodeEmojiText(
-                new UnicodeEmojiContentNode("", "", false)));
-        assertEquals(null, TextExtractor.nodeEmojiText(
-                new CustomEmojiContentNode(1L, "")));
-    }
-
-    // ------------------------------------------------------------- 请求正文
-
-    @Test
-    public void emojiCharacterIsSentInTheRequestText() {
-        TextExtractor.Result r = TextExtractor.extract(new AnnotatedStructurableText(
-                list(new TextContentNode("Lower Rates"),
-                        new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false),
-                        new TextContentNode("Are Back"))));
-
-        assertNotNull(r);
-        // 旧行为只有一个空格，模型无从得知 emoji 的位置。
-        assertTrue("emoji 字符必须出现在请求正文里",
-                r.text.contains("\uD83D\uDCE2"));
-        assertTrue(r.text.contains("Lower Rates"));
-        assertTrue(r.text.contains("Are Back"));
-    }
-
-    @Test
-    public void customEmojiIsSentAsColonName() {
-        TextExtractor.Result r = TextExtractor.extract(new AnnotatedStructurableText(
-                list(new TextContentNode("hello"),
-                        new CustomEmojiContentNode(3L, ":party:"),
-                        new TextContentNode("world"))));
-
-        assertNotNull(r);
-        assertTrue(r.text.contains(":party:"));
-    }
-
-    @Test
-    public void emojiDoesNotCountAsTranslatableSegment() {
-        TextExtractor.Result r = TextExtractor.extract(new AnnotatedStructurableText(
-                list(new TextContentNode("one"),
-                        new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false),
-                        new TextContentNode("two"))));
-
-        assertNotNull(r);
-        // emoji 由原节点渲染，不消费译文片段。
-        assertEquals(2, r.segmentCount);
-    }
-
-    // ------------------------------------------------------------- 回填对齐
-
-    @Test
-    public void translationKeepsEmojiPositionAndTextLandsOnBothSides() {
-        TextContentNode first = new TextContentNode("Lower Rates");
-        UnicodeEmojiContentNode emoji =
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false);
-        TextContentNode second = new TextContentNode("Are Back");
-        List<Object> nodes = list(first, emoji, second);
-
-        // 模型按提示词保留了 emoji 的位置。
-        List<Object> out = ContentPlanTestSupport.replace(nodes,
-                "费率下调 \uD83D\uDCE2 回归了");
-
-        assertNotNull("emoji 位置正确时必须对齐成功", out);
-        assertSame("emoji 节点原样保留（显示由宿主完成）", emoji, out.get(1));
-        String left = ((TextContentNode) out.get(0)).getContent();
-        String right = ((TextContentNode) out.get(2)).getContent();
-        assertTrue("emoji 左侧必须有译文，实际=" + left, left.contains("费率下调"));
-        assertTrue("emoji 右侧必须有译文，实际=" + right, right.contains("回归了"));
-    }
-
-    /** 锚点丢失且译文只剩一行，缺少精确边界时整条拒绝。 */
-    @Test
-    public void droppedEmojiWithMergedSingleLineKeepsOriginalNodes() {
-        TextContentNode first = new TextContentNode("Lower Rates");
-        UnicodeEmojiContentNode emoji =
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false);
-        TextContentNode second = new TextContentNode("Are Back");
-        List<Object> nodes = list(first, emoji, second);
-
-        // 两个片段只拿到一行译文：行结构对不上，整条保留原文。
-        assertEquals(null, ContentPlanTestSupport.replace(nodes, "费率下调 回归了"));
-        assertEquals("Lower Rates", first.getContent());
-        assertEquals("Are Back", second.getContent());
-        assertSame(emoji, nodes.get(1));
-    }
-
-    /** 锚点丢失时严格拒绝，不按行结构猜测回填。 */
-    @Test
-    public void droppedEmojiWithLinePerSegmentKeepsOriginalNodes() {
-        TextContentNode first = new TextContentNode("Lower Rates");
-        UnicodeEmojiContentNode emoji =
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false);
-        TextContentNode second = new TextContentNode("Are Back");
-        List<Object> nodes = list(first, emoji, second);
-
-        assertNull("缺少 emoji 锚点时不能按行猜测位置",
-                ContentPlanTestSupport.replace(nodes, "费率下调\n回归了"));
-        assertEquals("Lower Rates", first.getContent());
-        assertEquals("Are Back", second.getContent());
-        assertSame(emoji, nodes.get(1));
-    }
-
-    /** 重复回显的锚点被剥离后照常回填，不得在文本里留下重复 emoji。 */
-    @Test
-    public void duplicateEmojiAnchorIsRejected() {
-        TextContentNode text = new TextContentNode("hello");
-        UnicodeEmojiContentNode emoji =
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false);
-        List<Object> nodes = list(text, emoji);
-
-        assertNull("锚点数量不符时整条拒绝",
-                ContentPlanTestSupport.replace(nodes, "你好 \uD83D\uDCE2 \uD83D\uDCE2"));
-        assertEquals("hello", text.getContent());
-        assertSame(emoji, nodes.get(1));
-    }
-
-    @Test
-    public void emojiTextIsNotDuplicatedIntoRenderedText() {
-        TextContentNode first = new TextContentNode("hello");
-        UnicodeEmojiContentNode emoji =
-                new UnicodeEmojiContentNode("\uD83D\uDCE2", "x", false);
-        List<Object> nodes = list(first, emoji);
-
-        List<Object> out = ContentPlanTestSupport.replace(nodes, "你好 \uD83D\uDCE2");
-
-        assertNotNull(out);
+    public void ordinaryWordsMatchingTheCustomEmojiAltAreNotExtraEmoji() {
+        CustomEmojiContentNode emoji = new CustomEmojiContentNode("projectx");
+        TextExtractor.Result plan = TextExtractor.extract(new AnnotatedStructurableText(list(
+                new TextContentNode("Added ProjectX "), emoji,
+                new TextContentNode("\n\nUse projectx here\nSelect projectx again"))));
+        assertNotNull(plan);
+        String reply = plan.text.replace("Added ProjectX", "新增项目")
+                .replace("Use projectx here", "这里使用 projectx")
+                .replace("Select projectx again", "再次选择 projectx");
+        List<Object> out = ContentNodes.replaceChecked(plan.tree, reply);
         assertSame(emoji, out.get(1));
-        String rendered = ((TextContentNode) out.get(0)).getContent();
-        assertTrue("emoji 由原节点绘制，不能同时出现在文本里，实际=" + rendered,
-                !rendered.contains("\uD83D\uDCE2"));
+        assertEquals("新增项目 ", ((TextContentNode) out.get(0)).getContent());
+        assertEquals("\n\n这里使用 projectx\n再次选择 projectx", ((TextContentNode) out.get(2)).getContent());
+        assertEquals("新增项目 <keep1/>\n\n这里使用 projectx\n再次选择 projectx", reply);
+    }
+
+    @Test
+    public void trailingNativeEmojiSurvivesWhenTheProviderOmitsLiteralGlyphs() {
+        UnicodeEmojiContentNode emoji = new UnicodeEmojiContentNode("😭");
+        TextExtractor.Result plan = TextExtractor.extract(new AnnotatedStructurableText(list(
+                new TextContentNode("Already out of credits "), emoji)));
+        assertNotNull(plan);
+        String reply = plan.text.replace("Already out of credits", "余额已用完").replace("😭", "").trim();
+        List<Object> out = ContentNodes.replaceChecked(plan.tree, reply);
+        assertEquals("余额已用完 ", ((TextContentNode) out.get(0)).getContent());
+        assertSame(emoji, out.get(1));
+        assertEquals("余额已用完 <keep1/>", reply);
+    }
+
+    @Test public void repeatedInstancesAndMissingLabelsStillHaveDistinctPositions() {
+        UnicodeEmojiContentNode unicode = new UnicodeEmojiContentNode("📢");
+        CustomEmojiContentNode custom = new CustomEmojiContentNode(null);
+        TextExtractor.Result plan = TextExtractor.extract(new AnnotatedStructurableText(list(
+                new TextContentNode("Before"), unicode, custom, unicode, new TextContentNode("After"))));
+        assertNotNull(plan);
+        assertEquals("Before<keep1/><keep2/><keep3/>After", plan.text);
+        assertEquals(2, plan.segmentCount);
+        List<Object> out = ContentNodes.replaceChecked(plan.tree, "之前<keep1/><keep2/><keep3/>之后");
+        assertEquals("之前", ((TextContentNode) out.get(0)).getContent());
+        assertSame(unicode, out.get(1));
+        assertSame(custom, out.get(2));
+        assertSame(unicode, out.get(3));
+        assertEquals("之后", ((TextContentNode) out.get(4)).getContent());
+        assertEquals(0, unicode.reads);
+        assertEquals(0, custom.reads);
+    }
+
+    @Test public void literalNamesAndGlyphsInTextAreNotConvertedToMarkers() {
+        CustomEmojiContentNode custom = new CustomEmojiContentNode(":wave:");
+        UnicodeEmojiContentNode unicode = new UnicodeEmojiContentNode("😭");
+        TextExtractor.Result plan = TextExtractor.extract(new AnnotatedStructurableText(list(
+                new TextContentNode("Write :wave: and 😭"), custom, unicode)));
+        assertNotNull(plan);
+        assertEquals("Write :wave: and 😭<keep1/><keep2/>", plan.text);
+        List<Object> out = ContentNodes.replaceChecked(plan.tree, "输入 :wave: 和 😭<keep1/><keep2/>");
+        assertEquals("输入 :wave: 和 😭", ((TextContentNode) out.get(0)).getContent());
+        assertSame(custom, out.get(1));
+        assertSame(unicode, out.get(2));
+    }
+
+    @Test public void missingDuplicateReorderedAndLiteralSubstituteMarkersRejectTheEntireResult() {
+        TextContentNode first = new TextContentNode("Before");
+        TextContentNode last = new TextContentNode("After");
+        UnicodeEmojiContentNode emoji = new UnicodeEmojiContentNode("📢");
+        CustomEmojiContentNode custom = new CustomEmojiContentNode(":party:");
+        List<Object> nodes = list(first, emoji, custom, last);
+        TextExtractor.Result plan = TextExtractor.extract(new AnnotatedStructurableText(nodes));
+        assertNotNull(plan);
+        for (String reply : new String[]{"之前之后", "之前\n之后", "之前📢:party:之后",
+                "之前<keep1/>之后", "之前<keep1/><keep1/>之后", "之前<keep2/><keep1/>之后",
+                "之前<keep1/><keep2/><keep3/>之后", "之前<keep1/><keep2>之后"}) {
+            assertNotNull(Segments.plainTextViolation(reply, plan.text));
+            assertNull(ContentNodes.replacePlanned(plan.tree, reply));
+        }
+        assertEquals("Before", first.getContent());
+        assertEquals("After", last.getContent());
+        assertSame(emoji, nodes.get(1));
+        assertSame(custom, nodes.get(2));
     }
 }
