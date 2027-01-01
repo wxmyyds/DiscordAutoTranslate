@@ -2,7 +2,11 @@ package io.github.wxmyyds.discordautotranslate.hooks;
 
 import static org.junit.Assert.*;
 
+import io.github.wxmyyds.discordautotranslate.core.Config;
+import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
+import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 import io.github.wxmyyds.discordautotranslate.core.StateStore;
+import io.github.wxmyyds.discordautotranslate.core.TranslationException;
 import io.github.wxmyyds.discordautotranslate.core.TextExtractor;
 import io.github.wxmyyds.discordautotranslate.core.TranslationCache;
 
@@ -164,6 +168,34 @@ public class ReferencedMessageStateTest {
             assertSame(original, reused.originalContent);
             assertEquals(status, entry.status);
             assertTrue(entry.showingOriginal);
+        }
+    }
+
+    @Test
+    public void failedBodyRetryReportsOnlyTheGuardOrReboundState() {
+        Object body = new ContentNodesTest.PrimitiveStructurableText("Private body");
+        StateStore.Entry entry = canonical(body);
+        bridge.rememberMessageRevision(ID, "private revision");
+        bridge.rememberCanonicalContent(ID, body);
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ProjectLog.attach((priority, tag, message) -> logs.add(message));
+        try {
+            ProjectLog.configure(Config.read(new MemoryPrefs().put(Config.KEY_LOGGING_ENABLED, true)));
+            bridge.onTranslateResult(StateStore.get().begin(entry), true, null,
+                    new TranslationException("private error", new java.net.SocketTimeoutException("private URL")));
+            bridge.rememberMessageRevision(ID, "new revision");
+            bridge.onIconClicked(ID);
+            assertEquals(StateStore.Status.FAILED, entry.status);
+            bridge.rememberCanonicalContent(ID, body);
+            TranslationCache.get().put(entry.contentHash, "私密译文");
+            bridge.onIconClicked(ID);
+            assertEquals(StateStore.Status.TRANSLATED, entry.status);
+            assertEquals(Arrays.asList("translation.failed reason=TIMEOUT", "translation.icon target=BODY state=FAILED",
+                    "translation.retry blocked reason=REVISION_CHANGED", "translation.icon target=BODY state=FAILED",
+                    "translation.retry rebound state=TRANSLATED"), logs);
+        } finally {
+            ProjectLog.configure(Config.invalidSnapshot());
+            ProjectLog.attach(null);
         }
     }
 

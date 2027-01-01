@@ -127,9 +127,10 @@ public final class IconClickSpanFactory {
                                 return objectMethod(proxy, method, args);
                             }
                             try (HookRuntime.Lease lease = HookRuntime.enter()) {
-                                if (lease == null) return null;
-                                ProjectLog.infoOnce("icon.click.callback-reached",
-                                        "icon click callback reached configured host span handler");
+                                if (lease == null) {
+                                    ProjectLog.info("translation.icon ignored reason=INACTIVE");
+                                    return null;
+                                }
                                 HookBridge.get().onIconClicked(messageId);
                                 return null;
                             }

@@ -4,7 +4,10 @@ import static org.junit.Assert.*;
 
 import android.text.style.ClickableSpan;
 import android.view.View;
+import io.github.wxmyyds.discordautotranslate.core.Config;
 import io.github.wxmyyds.discordautotranslate.core.HookConfiguration;
+import io.github.wxmyyds.discordautotranslate.core.MemoryPrefs;
+import io.github.wxmyyds.discordautotranslate.core.ProjectLog;
 import io.github.wxmyyds.discordautotranslate.core.StateStore;
 import io.github.wxmyyds.discordautotranslate.versions.DiscordVersions;
 import org.json.JSONArray;
@@ -123,6 +126,32 @@ public class IconClickSpanFactoryTest {
         HookRuntime.activate();
         span.onClick(null);
         assertTrue(entry.showingOriginal);
+    }
+
+    @Test public void repeatedTapsIdentifyTheCurrentActionWithoutLoggingTheRowOrFailureText() throws Exception {
+        CurrentSpan span = (CurrentSpan) create(specification(359024, CurrentSpan.class));
+        StateStore.Entry entry = translated();
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ProjectLog.attach((priority, tag, message) -> logs.add(message));
+        try {
+            ProjectLog.configure(Config.invalidSnapshot());
+            HookRuntime.activate();
+            span.onClick(null);
+            assertTrue(logs.isEmpty());
+            ProjectLog.configure(Config.read(new MemoryPrefs().put(Config.KEY_LOGGING_ENABLED, true)));
+            span.onClick(null);
+            assertTrue(store.rejectRender(ROW, entry.translatedText));
+            entry.lastError = "private body";
+            span.onClick(null);
+            span.onClick(null);
+            assertEquals("private body", entry.lastError);
+            assertEquals(java.util.Arrays.asList("translation.icon target=BODY state=TRANSLATED",
+                    "translation.icon target=BODY state=FAILED", "translation.retry blocked reason=NOT_ALLOWED",
+                    "translation.icon target=BODY state=FAILED", "translation.retry blocked reason=NOT_ALLOWED"), logs);
+        } finally {
+            ProjectLog.configure(Config.invalidSnapshot());
+            ProjectLog.attach(null);
+        }
     }
 
     @Test public void obsoleteConstructorSignatureIsNotTriedAsAnAlternative() throws Exception {

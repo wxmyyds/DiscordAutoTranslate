@@ -483,6 +483,15 @@ public final class HookBridge {
         if (!StateStore.get().complete(task, admitted, translated,
                 success ? null : admitted ? TranslationException.originalMessage(error) : null)) return;
         if (success) TranslationCache.get().put(task.contentHash, translated);
+        else if (admitted) {
+            // Only current failures reach the red icon. Never log lastError or provider text.
+            Throwable cause = error instanceof TranslationException ? error.getCause() : error;
+            String reason = cause instanceof java.net.SocketTimeoutException ? "TIMEOUT"
+                    : cause instanceof java.io.IOException ? "IO"
+                    : error == null ? "EMPTY_RESULT"
+                    : error instanceof TranslationException ? "TRANSLATION" : "UNEXPECTED";
+            ProjectLog.warn("translation.failed reason=" + reason);
+        }
         refreshTranslation(task.messageId);
     }
 
@@ -535,7 +544,11 @@ public final class HookBridge {
         }
         if (isCardKey(messageId)) {
             CardState.Card card = CardState.forKey(messageId);
-            if (card == null || !messageId.equals(card.titleKey)) return;
+            if (card == null || !messageId.equals(card.titleKey)) {
+                ProjectLog.info("translation.icon ignored reason=STALE_CARD");
+                return;
+            }
+            ProjectLog.info("translation.icon target=CARD");
             toggleShowingOriginal(messageId);
             // Switching back to translation is the sole user retry action for failed slots.
             if (!card.showingOriginal()) for (String key : card.keys) {
@@ -545,10 +558,14 @@ public final class HookBridge {
             return;
         }
         StateStore.Entry e = StateStore.get().peek(messageId);
+        // A prior successful tap must not suppress the diagnostic for a later failed message.
         if (e == null) {
+            ProjectLog.info("translation.icon ignored reason=NO_STATE");
             return;
         }
-        switch (e.status) {
+        StateStore.Status status = e.status;
+        ProjectLog.info("translation.icon target=BODY state=" + status.name());
+        switch (status) {
             case TRANSLATED:
                 if (e.translatedText != null) {
                     toggleShowingOriginal(messageId);
@@ -565,9 +582,13 @@ public final class HookBridge {
 
     /** 失败后重试：由图标点击触发（需求 §2.6）。 */
     public void retry(String messageId) {
-        if (!HookRuntime.isActive() || !translationAllowed(messageId, config)) return;
+        if (!HookRuntime.isActive() || !translationAllowed(messageId, config)) {
+            ProjectLog.info("translation.retry blocked reason=NOT_ALLOWED");
+            return;
+        }
         StateStore.Entry e = StateStore.get().peek(messageId);
         if (e == null) {
+            ProjectLog.info("translation.retry blocked reason=NO_STATE");
             return;
         }
         StateStore.Source original = StateStore.get().source(messageId);
@@ -579,14 +600,21 @@ public final class HookBridge {
         if (!sameRevision || matchingState(messageId, TextExtractor.extract(original.content)) != e) {
             // A new model may have bound before its body renderer. Do not relabel
             // the previous body's retry with the latest model revision or reset state.
+            ProjectLog.info("translation.retry blocked reason=" + (original == null ? "NO_SOURCE"
+                    : !sameRevision ? "REVISION_CHANGED" : "CONTENT_MISMATCH"));
             return;
         }
         Object structurable = original.content;
 
-        if (!StateStore.get().prepareRetry(e)) return;
+        if (!StateStore.get().prepareRetry(e)) {
+            ProjectLog.info("translation.retry blocked reason=STATE_CHANGED");
+            return;
+        }
         refreshTranslation(messageId);
 
         onMessageBound(messageId, structurable);
+        // Observe the existing producer: a cache hit is not a new network request.
+        ProjectLog.info("translation.retry rebound state=" + e.status.name());
     }
 
     // ---------------------------------------------------------------- 工具
